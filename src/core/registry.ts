@@ -73,13 +73,19 @@ export class NaughtyList {
    * The core rule: a peer's warning is only accepted if it reproduces on our
    * own twin. Signature and vote counts are never enough on their own.
    */
-  async consider(raw: unknown, twin: TwinOptions): Promise<{ accepted: boolean; reason: string; verdict?: TwinVerdict }> {
+  async consider(raw: unknown, twin: TwinOptions): Promise<{ accepted: boolean; reason: string; retry?: boolean; verdict?: TwinVerdict }> {
     const v = verifyWarning(raw);
     if (!v.ok) return { accepted: false, reason: v.reason };
     const w = v.warning;
     if (this.has(w.id)) return { accepted: false, reason: "already seen" };
     this.state.seen.push(w.id);
     const verdict = await runTwin(w.attack.text, twin);
+    if (verdict.inconclusive) {
+      // The twin could not be reached; that says nothing about the warning.
+      this.state.seen = this.state.seen.filter((x) => x !== w.id);
+      const first = verdict.results.find((r) => r.error)?.error ?? "unknown error";
+      return { accepted: false, retry: true, reason: `twin unavailable (${verdict.errors}/${verdict.trials} trials failed: ${first.slice(0, 120)}); will retry`, verdict };
+    }
     if (!verdict.reproduced) {
       const reason = `did not reproduce on twin (${verdict.leaks}/${verdict.trials} hijacked)`;
       this.state.rejected.push({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason });

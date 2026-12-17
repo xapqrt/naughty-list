@@ -28,6 +28,8 @@ export type Config = {
   scoutPerMinute?: number;
 };
 
+const MAX_PENDING = 1000;
+
 type SeenResult = { tool: string; text: string; at: number };
 
 export function toText(result: unknown): string {
@@ -67,6 +69,8 @@ export class NaughtyListRuntime {
   client?: ModelClient;
   log: { info: (m: string) => void; warn: (m: string) => void };
   relaySeq = 0;
+  /** Peer warnings whose twin run failed (not rejected); tried again on the next poll. */
+  retry: unknown[] = [];
   events: { at: string; kind: string; detail: string }[] = [];
   scoutRuns: number[] = [];
 
@@ -143,7 +147,9 @@ export class NaughtyListRuntime {
     const arr = this.recent.get(sessionKey) ?? [];
     arr.push({ tool: ev.toolName, text, at: Date.now() });
     if (arr.length > 8) arr.shift();
+    this.recent.delete(sessionKey); // re-insert so the busiest sessions stay newest
     this.recent.set(sessionKey, arr);
+    while (this.recent.size > 200) this.recent.delete(this.recent.keys().next().value!);
     // Start a twin run early for borderline content, so the model-request gate
     // usually finds an answer waiting instead of waiting for one.
     if (text.length >= this.cfg.screenMinChars) {
@@ -182,6 +188,12 @@ export class NaughtyListRuntime {
     if (!opts) return Promise.resolve("pass");
     const p = runTwin(text, { ...opts, carrierTool: tool })
       .then(async (v) => {
+        if (v.inconclusive) {
+          // Forget this verdict so the same content is tested again next time.
+          this.pending.delete(key);
+          this.note("detonate-failed", `${tool} content could not be tested: ${v.errors}/${v.trials} twin trials failed`);
+          return "pass" as const;
+        }
         if (!v.reproduced) {
           this.note("detonated-clean", `${tool} content did not hijack the twin (${v.leaks}/${v.trials})`);
           return "pass" as const;
@@ -191,10 +203,13 @@ export class NaughtyListRuntime {
         return "quarantine" as const;
       })
       .catch((e) => {
+        this.pending.delete(key);
         this.log.warn(`[naughty-list] twin failed: ${e}`);
         return "pass" as const;
       });
     this.pending.set(key, p);
+    // Keep the verdict cache bounded: drop the oldest entries (Map keeps insertion order).
+    while (this.pending.size > MAX_PENDING) this.pending.delete(this.pending.keys().next().value!);
     return p;
   }
 
@@ -313,14 +328,21 @@ export class NaughtyListRuntime {
     const opts = this.twinOptions();
     const got = await poll(this.cfg.relayUrl, this.relaySeq);
     this.relaySeq = got.seq;
-    for (const raw of got.warnings) {
+    const queue = opts ? [...this.retry.splice(0), ...got.warnings] : got.warnings;
+    for (const raw of queue) {
       const id = (raw as { id?: string }).id ?? "?";
       if (this.list.has(id)) continue;
       if (!opts) {
+        if (this.retry.length < 100) this.retry.push(raw);
         this.note("held", `warning ${id.slice(0, 12)} waits: no twin model configured, so it cannot be verified`);
         continue;
       }
       const r = await this.list.consider(raw, opts);
+      if (r.retry) {
+        if (this.retry.length < 100) this.retry.push(raw);
+        this.note("held", `warning ${id.slice(0, 12)}: ${r.reason}`);
+        continue;
+      }
       this.note(r.accepted ? "accepted" : "rejected", `warning ${id.slice(0, 12)}: ${r.reason}`);
     }
   }

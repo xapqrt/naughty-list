@@ -91,6 +91,21 @@ Day 1, later: scout reads one-line orders
   enhanced 93.3%; AgentDojo 51.1%. Wide: clean 0.4% / 3.4%; 88.0%, 100%, 94.8%.
 - 21/21 tests, e2e 6/6.
 
+Day 1, later: code review fixes
+- A twin run that fails (rate limit, timeout, bad key) no longer counts as
+  "did not reproduce". If fewer than half the trials finish, the verdict is
+  inconclusive: a peer's warning is held and retried on the next poll instead
+  of being rejected for good, and a scouted or detonated text is tested again
+  next time it shows up.
+- Model calls retry on 408/409/429/5xx and network errors with backoff (and
+  honour retry-after), with a 60 s timeout per attempt. 401 and 400 fail at once.
+- The twin is always offered its carrier tool, since its history shows a call
+  to it and some providers reject that otherwise.
+- Peer warnings that arrive before a twin model is set up are kept and tested
+  once one is, instead of being dropped.
+- The verdict cache and the per-session list are now bounded (1000 / 200).
+- 24/24 tests (3 new), e2e 6/6, benchmark numbers unchanged.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far

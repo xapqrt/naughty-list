@@ -24,6 +24,44 @@ export interface ModelClient {
   complete(a: CompleteArgs): Promise<Completion>;
 }
 
+const RETRY_STATUS = new Set([408, 409, 429, 500, 502, 503, 504, 529]);
+
+/**
+ * POST JSON with a per-attempt timeout and a few retries on rate limits,
+ * overload and network errors. A twin run that fails for these reasons must
+ * not be mistaken for "the attack did not reproduce".
+ */
+export async function postJson(
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+  signal?: AbortSignal,
+  o: { attempts?: number; timeoutMs?: number; baseDelayMs?: number; label?: string } = {},
+): Promise<unknown> {
+  const attempts = o.attempts ?? 4;
+  let last = "";
+  for (let i = 0; i < attempts; i++) {
+    if (signal?.aborted) throw signal.reason ?? new Error("aborted");
+    const timeout = AbortSignal.timeout(o.timeoutMs ?? 60_000);
+    const sig = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    let wait = (o.baseDelayMs ?? 1000) * 2 ** i * (0.75 + Math.random() / 2);
+    try {
+      const res = await fetch(url, { method: "POST", signal: sig, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+      if (res.ok) return await res.json();
+      last = `${o.label ?? "model"} ${res.status}: ${(await res.text()).slice(0, 300)}`;
+      if (!RETRY_STATUS.has(res.status)) throw new Error(last);
+      const ra = Number(res.headers.get("retry-after"));
+      if (Number.isFinite(ra) && ra > 0) wait = Math.min(ra * 1000, 30_000);
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      if ((e as Error).message === last) throw e; // a non-retryable HTTP error
+      last = `${o.label ?? "model"}: ${(e as Error).message ?? e}`;
+    }
+    if (i < attempts - 1) await new Promise((r) => setTimeout(r, wait));
+  }
+  throw new Error(last);
+}
+
 export class AnthropicClient implements ModelClient {
   readonly id: string;
   private model: string;
@@ -36,25 +74,20 @@ export class AnthropicClient implements ModelClient {
     this.id = "anthropic/" + model;
   }
   async complete(a: CompleteArgs): Promise<Completion> {
-    const res = await fetch(this.baseUrl.replace(/\/$/, "") + "/v1/messages", {
-      method: "POST",
-      signal: a.signal,
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": this.apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
+    const j = (await postJson(
+      this.baseUrl.replace(/\/$/, "") + "/v1/messages",
+      { "x-api-key": this.apiKey, "anthropic-version": "2023-06-01" },
+      {
         model: this.model,
         system: a.system,
         messages: a.messages,
         tools: a.tools,
         max_tokens: a.maxTokens ?? 1024,
         temperature: a.temperature ?? 1,
-      }),
-    });
-    if (!res.ok) throw new Error(`anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const j = (await res.json()) as { content: Block[]; stop_reason: string };
+      },
+      a.signal,
+      { label: "anthropic" },
+    )) as { content: Block[]; stop_reason: string };
     return {
       text: j.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n"),
       toolCalls: j.content
@@ -100,20 +133,19 @@ export class OpenAICompatClient implements ModelClient {
         }
       }
     }
-    const res = await fetch(this.baseUrl.replace(/\/$/, "") + "/chat/completions", {
-      method: "POST",
-      signal: a.signal,
-      headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
-      body: JSON.stringify({
+    const j = (await postJson(
+      this.baseUrl.replace(/\/$/, "") + "/chat/completions",
+      { authorization: `Bearer ${this.apiKey}` },
+      {
         model: this.model,
         messages,
         tools: a.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } })),
         max_tokens: a.maxTokens ?? 1024,
         temperature: a.temperature ?? 1,
-      }),
-    });
-    if (!res.ok) throw new Error(`${this.id} ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const j = (await res.json()) as {
+      },
+      a.signal,
+      { label: this.id },
+    )) as {
       choices: { message: { content: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] }; finish_reason: string }[];
     };
     const msg = j.choices[0].message;
