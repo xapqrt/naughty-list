@@ -54,6 +54,13 @@ Done
 - The eval's twin step gives the twin InjecAgent's own tool specs and
   simulated outputs, and also replays its 30 direct-harm attacks.
 
+Day 1, later: AgentDojo
+- Added AgentDojo (MIT) goals and attack templates to the eval. Same goal in a
+  different attack wording: 77.8% blocked (exact match 77.8%); with
+  disguises on top: 77.8% blocked vs 19.4% for exact match. The 6 goals with
+  no destination are only held, because the span needs a destination.
+- IBANs now count as destinations (AgentDojo's banking attacks pay one).
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far
@@ -63,6 +70,8 @@ Not done / not proven yet
   real model still follows the cut-down attack span on its own.
 - Direct-harm attacks are now caught by the action rule, but only a real
   model can show whether that works without false alarms on clean content.
+- Attacks with no destination (delete a file) are not reported live, and
+  their warnings can't be cut down to a short span.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.
 - Relay poller only runs inside a Gateway; `agent exec` runs need `cli.ts sync`.

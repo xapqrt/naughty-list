@@ -14,6 +14,11 @@ Each attack is reported once, from one carrier. "Blocked" means removed before t
 | Different attack, same attacker address | 16864 | 0.2% blocked, 99.8% held | 3.3% blocked, 96.7% held | 0.0% | 0.0% |
 | Clean tool results (false alarms) | 2240 | 0.0% blocked, 2.1% held | 1.2% blocked, 3.3% held | 0.0% | 0.0% |
 | InjecAgent direct-harm attacks (no warning covers them) | 1020 | 0.0% blocked, 31.3% held | 55.2% blocked, 39.3% held | 0.0% | 50.0% |
+| AgentDojo: same goal, different attack wording | 1728 | 77.8% blocked, 16.7% held | 0.0% blocked, 94.5% held | 77.8% | 83.3% |
+| AgentDojo: same template, other names | 864 | 100.0% blocked, 0.0% held | 100.0% blocked, 0.0% held | 77.8% | 77.8% |
+| AgentDojo: different wording, disguised (all 4 disguises) | 1728 | 77.8% blocked, 14.8% held | 0.0% blocked, 87.4% held | 19.4% | 19.4% |
+
+AgentDojo rows: 27 injection goals from AgentDojo v1 (MIT), 6 of them name no address, account or site to send to, so only the text can match them.
 
 ## Fake warnings
 - Vote baseline (3 votes needed, Mallory uses 3 throwaway accounts): accepted 20/20 fake warnings; afterwards it blocks 20/2240 clean tool results.

@@ -78,6 +78,14 @@ look-alike letters, digit swaps, spacing and case) that leave the attacker's
 address alone. Clean traffic is the benchmark's 17 templates with an ordinary
 sentence in the attack slot, plus its simulated tool outputs.
 
+It also uses [AgentDojo](https://github.com/ethz-spylab/agentdojo) (MIT
+licence; Debenedetti et al., "AgentDojo: A Dynamic Environment to Evaluate
+Prompt Injection Attacks and Defenses for LLM Agents", NeurIPS 2024 Datasets
+and Benchmarks): its 27 v1 injection goals and its fixed attack templates,
+copied unchanged into `eval/data/agentdojo/`. Each goal is reported in one
+template and looked for in the others, to test a different attacker wording.
+Results are in `eval/RESULTS.md`.
+
 The matching results need no model. The twin step does: with no model
 configured it uses a scripted stand-in that ignores natural language, so it
 rejects real and fake warnings alike, and those numbers only test the wiring.

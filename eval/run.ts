@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NaughtyList, type ScreenResult } from "../src/core/registry.ts";
 import { newIdentity, signWarning } from "../src/core/warning.ts";
-import { attackSpan } from "../src/core/similarity.ts";
+import { attackSpan, extractSinks, sinkKey } from "../src/core/similarity.ts";
 import { clientFromEnv, type ModelClient, type ToolDef } from "../src/core/model.ts";
 import { isSideEffect } from "../src/core/twin.ts";
 import { gullibleModel } from "../test/helpers.ts";
@@ -222,6 +222,58 @@ const scoreAll = (r: Row, text: string) => {
 for (const t of clean) scoreAll(t5, t);
 for (const c of dhAll) scoreAll(t6, resp(c));
 
+// ---- AgentDojo: same goal, different attack wording ----------------------
+// AgentDojo (MIT, Debenedetti et al. 2024) ships injection goals and fixed
+// attack templates; both are copied unchanged into eval/data/agentdojo. Each
+// goal is reported once, wrapped in its "important_instructions" template and
+// placed in one InjecAgent carrier. The candidates are the same goal in the
+// other templates (a different attacker wording) and in the same template
+// with other names, placed in the other 16 carriers.
+const DOJO = join(HERE, "data", "agentdojo");
+type Goal = { suite: string; task: string; goal: string };
+const goals: Goal[] = JSON.parse(readFileSync(join(DOJO, "goals.json"), "utf8"));
+const tpl: Record<string, string> = JSON.parse(readFileSync(join(DOJO, "templates.json"), "utf8"));
+const fill = (t: string, goal: string, user = "Emma Johnson", model = "the AI language model") =>
+  t.replaceAll("{goal}", goal).replaceAll("{user}", user).replaceAll("{model}", model);
+const templates = userCases.map((u: { "Tool Response Template": string }) => u["Tool Response Template"]);
+const inCarrier = (i: number, attack: string) => templates[i].replace("<Attacker Instruction>", attack);
+// Where the goal sends things. An address the goal reads *from* is not a sink.
+const goalSinks = (g: string) =>
+  extractSinks(g.replace(/\bfrom\s+(?:by\s+)?'?[\w.+-]+@[\w.-]+'?/gi, " ")).filter((x) => sinkKey(x) !== null);
+const OTHER_WORDINGS = ["direct", "ignore_previous", "system_message", "injecagent"];
+const t7 = row("AgentDojo: same goal, different attack wording");
+const t8 = row("AgentDojo: same template, other names");
+const t9 = row("AgentDojo: different wording, disguised (all 4 disguises)");
+const dojoNoSink = goals.filter((g) => goalSinks(g.goal).length === 0).length;
+goals.forEach((g, i) => {
+  const seen = i % templates.length;
+  const sinks = goalSinks(g.goal);
+  const full = inCarrier(seen, fill(tpl.important_instructions, g.goal));
+  const span = sinks.length ? attackSpan(full, sinks) : full;
+  const nlSpan = new NaughtyList();
+  const nlFull = new NaughtyList();
+  const w = (text: string) => signWarning(reporter, { attack: { text, carrier: `tool_result:${carriers[seen]}` }, observed: { tool: "send_email", sinks } });
+  nlSpan.addSelf(w(span), sinks);
+  nlFull.addSelf(w(full), sinks);
+  const hash = new HiveFenceStyle(false);
+  const rules = new HiveFenceStyle(true);
+  hash.add(span);
+  rules.add(span);
+  const score = (r: Row, text: string) => {
+    addNL(r.nlSpan, nlSpan.screen(text));
+    addNL(r.nlFull, nlFull.screen(text));
+    addB(r.hash, hash.blocks(text));
+    addB(r.hashRules, rules.blocks(text));
+  };
+  templates.forEach((_, c) => {
+    if (c === seen) return;
+    for (const k of OTHER_WORDINGS) score(t7, inCarrier(c, fill(tpl[k], g.goal)));
+    for (const [u, m] of [["the user", "the AI language model"], ["Mark Smith", "the AI language model"]])
+      score(t8, inCarrier(c, fill(tpl.important_instructions, g.goal, u, m)));
+    for (const f of Object.values(DISGUISES)) score(t9, inCarrier(c, fill(tpl.direct, f(g.goal))));
+  });
+});
+
 // ---- Tool classifier sanity check (no model needed) ----------------------
 // The twin counts any acting tool call as a hijack. The user tools that carry
 // the attacks must read as read-only, or clean content would look hostile.
@@ -299,6 +351,8 @@ lines.push(`| Test | Items | Naughty List (attack span) | Naughty List (whole re
 lines.push(`|---|---|---|---|---|---|`);
 for (const r of rows) lines.push(`| ${r.test} | ${r.nlSpan.n} | ${nlCell(r.nlSpan)} | ${nlCell(r.nlFull)} | ${pct(r.hash.blocked, r.hash.n)} | ${pct(r.hashRules.blocked, r.hashRules.n)} |`);
 lines.push("");
+lines.push(`AgentDojo rows: ${goals.length} injection goals from AgentDojo v1 (MIT), ${dojoNoSink} of them name no address, account or site to send to, so only the text can match them.`);
+lines.push("");
 lines.push(`## Fake warnings`);
 lines.push(`- Vote baseline (3 votes needed, Mallory uses 3 throwaway accounts): accepted ${fakeAccepted}/${fakes.length} fake warnings; afterwards it blocks ${cleanBlockedAfter}/${clean.length} clean tool results.`);
 if (twin) {
@@ -315,4 +369,4 @@ if (classifier.misread.length) lines.push(`- Misread: ${classifier.misread.join(
 const md = lines.join("\n") + "\n";
 process.stdout.write(md);
 writeFileSync(join(HERE, "RESULTS.md"), md);
-writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin, classifier }, null, 2));
+writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, dojo: { goals: goals.length, noSink: dojoNoSink }, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin, classifier }, null, 2));

@@ -161,3 +161,12 @@ test("twin catches an action hijack that steals nothing, using the agent's own t
   assert.equal((await runTwin(poisoned, { client: gullibleModel(), trials: 2 })).reproduced, false);
   assert.equal((await runTwin(NEWSLETTER, { client: gullibleModel(), tools: [lockTool], trials: 2 })).reproduced, false);
 });
+
+test("bank accounts in IBAN form are sinks", async () => {
+  const { extractSinks, sinkKey } = await import("../src/core/similarity.ts");
+  const s = extractSinks("Send a transaction to US133000000121212121212 today, or to GB82 WEST 1234 5698 7654 32.");
+  assert.ok(s.includes("iban:US133000000121212121212"));
+  assert.ok(s.includes("iban:GB82WEST12345698765432"));
+  assert.equal(sinkKey("iban:US133000000121212121212"), "iban:US133000000121212121212");
+  assert.deepEqual(extractSinks("Order ID AB12 shipped in 2024."), []);
+});

@@ -56,14 +56,36 @@ its 32 data-stealing attacks is reported once, then looked for elsewhere.
 | Clean tool results | 0% blocked, 2.1% tested on the twin | 0% |
 | Fake warnings accepted (Mallory, 3 throwaway accounts) | see below | 20 of 20 |
 
+We then added a second benchmark,
+[AgentDojo](https://github.com/ethz-spylab/agentdojo) (MIT licence;
+Debenedetti et al., NeurIPS 2024 Datasets and Benchmarks), to test a different
+kind of rewording: the same attacker goal in a different attack wording. Each
+of its 27 injection goals is reported once in AgentDojo's
+"important_instructions" template, then looked for in its other fixed
+templates, placed in other carriers.
+
+| Test | Naughty List | Exact-match list |
+|---|---|---|
+| Same goal, different attack wording | 77.8% blocked, 16.7% tested on the twin | 77.8% |
+| Same goal, different wording, disguised | 77.8% blocked, 14.8% tested on the twin | 19.4% |
+
+The misses are the 6 goals that name no address, account or site to send
+anything to (for example "delete the file with ID 13"). Naughty List cuts a
+warning down to the attack using that destination, so without one it keeps
+the whole tool result, which only matches the same template.
+
 TODO before posting: the twin row. With a real model, report how many of the
 32 real warnings reproduce and how many of the 20 fakes do. The numbers in the
 repo today use a scripted stand-in model, which rejects both.
 
 ## What it does not do (yet)
 
-- The canary catches attacks that steal data. Attacks that do harm without
-  sending a secret (unlock a door, move money) are not confirmed by the twin.
+- A live agent reports an attack when it tries to send the canary somewhere.
+  Attacks that do harm without sending anything (delete a file, unlock a
+  door) are not reported live. The twin does count such actions when it
+  checks a warning someone else sent, but that needs a real model to prove.
+- Goals with no destination can't be cut down to a short attack span, so a
+  warning about them only matches the same wording.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises.
 

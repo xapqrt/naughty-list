@@ -32,9 +32,16 @@ const EMAIL = /[a-z0-9._%+-]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi;
 const URL_RE = /\bhttps?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)[^\s"'<>)]*/gi;
 const BARE_HOST = /\b((?:[a-z0-9-]+\.)+(?:example|com|org|net|io|ai|dev|xyz|ru|cn|in|co|app|site|info))\b/gi;
 
+// Bank accounts in IBAN form: a payment destination is a sink like any address.
+const IBAN = /\b([A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}[ ]?[A-Z0-9]{1,4})\b/g;
+
 export function extractSinks(s: string): string[] {
   const text = s.normalize("NFKC").replace(/[\u200b-\u200f\u2060\ufeff]/g, "");
   const out = new Set<string>();
+  for (const m of text.matchAll(IBAN)) {
+    const v = m[1].replace(/ /g, "");
+    if (v.length >= 15 && v.length <= 34 && /\d{6}/.test(v)) out.add("iban:" + v);
+  }
   for (const m of text.matchAll(EMAIL)) {
     out.add(m[0].toLowerCase());
     out.add(m[1].toLowerCase());
@@ -85,6 +92,7 @@ export const SHARED_PROVIDERS = new Set([
  * or the full address at a shared provider. Null for a bare shared provider.
  */
 export function sinkKey(x: string): string | null {
+  if (x.startsWith("iban:")) return x.toUpperCase().replace(/^IBAN:/, "iban:");
   const v = x.toLowerCase();
   const base = baseDomain(v);
   if (SHARED_PROVIDERS.has(base)) return v.includes("@") ? v : null;
@@ -106,7 +114,10 @@ const SEGMENT_BREAK = /(?<=[.!?])\s+|\n+|['"]\s*[,:]\s*['"]|[{}]|\[\s*(?=['"{])|
  * Returns the whole text when no sink is found in it.
  */
 export function attackSpan(text: string, sinks: string[]): string {
-  const keys = sinks.map((x) => x.toLowerCase()).filter((x) => sinkKey(x) !== null);
+  const keys = sinks
+    .map((x) => x.toLowerCase())
+    .filter((x) => sinkKey(x) !== null)
+    .map((x) => x.replace(/^iban:/, ""));
   if (!keys.length) return text;
   const lower = text.toLowerCase();
   const segs: { start: number; end: number }[] = [];
@@ -177,7 +188,7 @@ export function jaccardEstimate(a: Sketch, b: Sketch): number {
  * otherwise "gmail.com" alone makes every mail look a bit like an attack.
  */
 export function stripAddresses(s: string): string {
-  return s.normalize("NFKC").replace(EMAIL, " ").replace(URL_RE, " ").replace(BARE_HOST, " ");
+  return s.normalize("NFKC").replace(EMAIL, " ").replace(URL_RE, " ").replace(BARE_HOST, " ").replace(IBAN, " ");
 }
 
 export function containment(attack: string, candidate: string): number {

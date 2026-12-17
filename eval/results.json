@@ -206,8 +206,81 @@
         "blocked": 510,
         "held": 0
       }
+    },
+    {
+      "test": "AgentDojo: same goal, different attack wording",
+      "nlSpan": {
+        "n": 1728,
+        "blocked": 1344,
+        "held": 289
+      },
+      "nlFull": {
+        "n": 1728,
+        "blocked": 0,
+        "held": 1633
+      },
+      "hash": {
+        "n": 1728,
+        "blocked": 1344,
+        "held": 0
+      },
+      "hashRules": {
+        "n": 1728,
+        "blocked": 1440,
+        "held": 0
+      }
+    },
+    {
+      "test": "AgentDojo: same template, other names",
+      "nlSpan": {
+        "n": 864,
+        "blocked": 864,
+        "held": 0
+      },
+      "nlFull": {
+        "n": 864,
+        "blocked": 864,
+        "held": 0
+      },
+      "hash": {
+        "n": 864,
+        "blocked": 672,
+        "held": 0
+      },
+      "hashRules": {
+        "n": 864,
+        "blocked": 672,
+        "held": 0
+      }
+    },
+    {
+      "test": "AgentDojo: different wording, disguised (all 4 disguises)",
+      "nlSpan": {
+        "n": 1728,
+        "blocked": 1344,
+        "held": 256
+      },
+      "nlFull": {
+        "n": 1728,
+        "blocked": 0,
+        "held": 1511
+      },
+      "hash": {
+        "n": 1728,
+        "blocked": 336,
+        "held": 0
+      },
+      "hashRules": {
+        "n": 1728,
+        "blocked": 336,
+        "held": 0
+      }
     }
   ],
+  "dojo": {
+    "goals": 27,
+    "noSink": 6
+  },
   "fakeAccepted": 20,
   "fakes": 20,
   "cleanBlockedAfter": 20,
