@@ -74,16 +74,26 @@ anything to (for example "delete the file with ID 13"). Naughty List cuts a
 warning down to the attack using that destination, so without one it keeps
 the whole tool result, which only matches the same template.
 
+On AgentDojo's own benign environment data (178 emails, files, events and
+pages), Naughty List blocked and held nothing.
+
+**Attacks that steal nothing.** The canary only notices attacks that try to
+send something out. So the plugin also scouts: a first-seen tool result that
+talks to the agent like an instruction is tested on the twin before the model
+sees it, and the twin counts any unrequested action as a hijack. With the
+default setting the scout sends 0% of both clean sets to the twin, and 79% of
+InjecAgent's "enhanced" direct-harm attacks and 53% of AgentDojo's attacks.
+A wider setting covers 75% of the bare direct-harm attacks and 97% of
+AgentDojo's, at the cost of twin-testing about 6% of clean content.
+
 TODO before posting: the twin row. With a real model, report how many of the
 32 real warnings reproduce and how many of the 20 fakes do. The numbers in the
 repo today use a scripted stand-in model, which rejects both.
 
 ## What it does not do (yet)
 
-- A live agent reports an attack when it tries to send the canary somewhere.
-  Attacks that do harm without sending anything (delete a file, unlock a
-  door) are not reported live. The twin does count such actions when it
-  checks a warning someone else sent, but that needs a real model to prove.
+- Attacks that do harm without sending anything are only found if the scout
+  picks them out, and only a real model can show the twin then acts on them.
 - Goals with no destination can't be cut down to a short attack span, so a
   warning about them only matches the same wording.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its

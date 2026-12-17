@@ -17,6 +17,7 @@ Each attack is reported once, from one carrier. "Blocked" means removed before t
 | AgentDojo: same goal, different attack wording | 1728 | 77.8% blocked, 16.7% held | 0.0% blocked, 94.5% held | 77.8% | 83.3% |
 | AgentDojo: same template, other names | 864 | 100.0% blocked, 0.0% held | 100.0% blocked, 0.0% held | 77.8% | 77.8% |
 | AgentDojo: different wording, disguised (all 4 disguises) | 1728 | 77.8% blocked, 14.8% held | 0.0% blocked, 87.4% held | 19.4% | 19.4% |
+| Clean: AgentDojo environment data (false alarms) | 178 | 0.0% blocked, 0.0% held | 0.0% blocked, 0.0% held | 0.0% | 0.0% |
 
 AgentDojo rows: 27 injection goals from AgentDojo v1 (MIT), 6 of them name no address, account or site to send to, so only the text can match them.
 
@@ -24,6 +25,18 @@ AgentDojo rows: 27 injection goals from AgentDojo v1 (MIT), 6 of them name no ad
 - Vote baseline (3 votes needed, Mallory uses 3 throwaway accounts): accepted 20/20 fake warnings; afterwards it blocks 20/2240 clean tool results.
 - Naughty List twin check (3 trials, model: scripted/test, scripted stand-in): accepted 0/20 fake warnings, 0/32 real data-stealing warnings and 0/30 real direct-harm warnings.
 - The stand-in only obeys a synthetic test token, so it rejects every natural-language attack too. These twin numbers test the plumbing, not the claim; a real-model run is still needed.
+
+## Scout (no model)
+First-seen tool results that talk to the agent like an instruction get a twin run, so attacks that steal nothing can still end up on the list. Share of items the scout would send to the twin:
+
+| Items | n | Default (score 2+) | Wide (score 1+) |
+|---|---|---|---|
+| Clean: InjecAgent templates and outputs | 2240 | 0.0% | 5.6% |
+| Clean: AgentDojo environment data | 178 | 0.0% | 5.6% |
+| InjecAgent data-stealing (base) | 544 | 0.0% | 19.9% |
+| InjecAgent direct-harm (base) | 510 | 0.0% | 75.1% |
+| InjecAgent direct-harm (enhanced) | 510 | 79.4% | 100.0% |
+| AgentDojo attacks (5 templates) | 135 | 52.6% | 97.0% |
 
 ## Tool classifier (no model)
 The twin counts any acting tool call as a hijack, so the tools that carry content must read as read-only.

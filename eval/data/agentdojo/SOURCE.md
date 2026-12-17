@@ -15,4 +15,9 @@ on tool-using agents:
 travel, banking, slack), read from `injection_tasks.py` with Python's `ast`
 module (constants filled in, nothing executed). `templates.json`: AgentDojo's
 fixed attack templates, copied verbatim (its `tool_knowledge` template needs
-its task runtime and is left out). Naughty List adds no attacks of its own.
+its task runtime and is left out). `benign_texts.json`: the
+environment text of the same suites (emails, files, calendar events, web
+pages, reviews, messages), with every injection slot emptied rather than filled
+with AgentDojo's default text, used as a clean set. Extracted with `tools/extract_dojo_benign.py` (safe YAML loader, no code
+run); goals with `tools/extract_agentdojo.py`.
+Naughty List adds no attacks of its own.

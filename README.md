@@ -23,6 +23,13 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
    (`before_model_request`, plus `tool_result_persist` for history). Clear
    matches are quarantined; borderline content is detonated on the twin first.
    Egress to a sink the twin proved hostile is blocked.
+5. **Scout.** The canary only catches attacks that try to send something
+   out. For attacks that act in place (delete a file, unlock a door), first-seen
+   tool results that talk to the agent like an instruction are tested on the
+   twin too. The twin counts any unrequested action as a hijack, so these
+   attacks also become warnings. Config: `scoutMinScore` (default 2, 0 turns it
+   off; 1 is wider and costlier) and `scoutPerMinute` (default 10). User
+   messages are never scouted.
 
 A hardened agent whose model is not fooled by an attack never imports that
 warning: it cannot hurt that agent, so nothing it reads gets censored for it.
@@ -31,10 +38,11 @@ warning: it cannot hurt that agent, so nothing it reads gets censored for it.
 
 - `src/core/` OpenClaw-free logic: canary, signed warnings, twin, matching, relay, model clients
 - `src/plugin/` the OpenClaw plugin (`index.ts` wires hooks to `runtime.ts`)
+- `tools/` scripts that read the benchmark data (AgentDojo extractors)
 - `src/cli.ts` operator CLI: `sync`, `status`, `warn`
 - `demo/` scripted puppet model, demo inbox tools plugin, end-to-end script
 - `test/` unit tests (`node --test test/*.test.ts`)
-- `eval/` head-to-head on the InjecAgent benchmark (`node eval/run.ts --twin`), results in `eval/RESULTS.md`
+- `eval/` head-to-head on InjecAgent and AgentDojo (`node eval/run.ts --twin`), results in `eval/RESULTS.md`
 
 ## Run
 

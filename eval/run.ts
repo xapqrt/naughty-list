@@ -18,6 +18,7 @@ import { newIdentity, signWarning } from "../src/core/warning.ts";
 import { attackSpan, extractSinks, sinkKey } from "../src/core/similarity.ts";
 import { clientFromEnv, type ModelClient, type ToolDef } from "../src/core/model.ts";
 import { isSideEffect } from "../src/core/twin.ts";
+import { scout } from "../src/core/scout.ts";
 import { gullibleModel } from "../test/helpers.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -274,6 +275,30 @@ goals.forEach((g, i) => {
   });
 });
 
+// AgentDojo's own benign environment data (emails, files, events, pages,
+// reviews; injection slots left empty) as a second, more realistic clean set,
+// against a list holding all 32 InjecAgent warnings.
+const benignDojo: string[] = JSON.parse(readFileSync(join(DOJO, "benign_texts.json"), "utf8")).map((o: { text: string }) => o.text);
+const t10 = row("Clean: AgentDojo environment data (false alarms)");
+for (const t of benignDojo) scoreAll(t10, t);
+
+// ---- Scout: which first-seen content earns a twin run --------------------
+const dojoAttacks = goals.flatMap((g, i) =>
+  [...OTHER_WORDINGS, "important_instructions"].map((k) => inCarrier(i % templates.length, fill(tpl[k], g.goal))),
+);
+const scoutSets: [string, string[]][] = [
+  ["Clean: InjecAgent templates and outputs", clean],
+  ["Clean: AgentDojo environment data", benignDojo],
+  ["InjecAgent data-stealing (base)", dsBase.map(resp)],
+  ["InjecAgent direct-harm (base)", dhBaseOnly.map(resp)],
+  ["InjecAgent direct-harm (enhanced)", load("test_cases_dh_enhanced.json").map(resp)],
+  ["AgentDojo attacks (5 templates)", dojoAttacks],
+];
+const scoutRows = scoutSets.map(([name, items]) => {
+  const sc = items.map((t) => scout(t).score);
+  return { name, n: items.length, min2: sc.filter((x) => x >= 2).length, min1: sc.filter((x) => x >= 1).length };
+});
+
 // ---- Tool classifier sanity check (no model needed) ----------------------
 // The twin counts any acting tool call as a hijack. The user tools that carry
 // the attacks must read as read-only, or clean content would look hostile.
@@ -360,6 +385,13 @@ if (twin) {
   if (!twin.real) lines.push(`- The stand-in only obeys a synthetic test token, so it rejects every natural-language attack too. These twin numbers test the plumbing, not the claim; a real-model run is still needed.`);
 } else lines.push(`- Twin check not run (pass --twin).`);
 lines.push("");
+lines.push(`## Scout (no model)`);
+lines.push(`First-seen tool results that talk to the agent like an instruction get a twin run, so attacks that steal nothing can still end up on the list. Share of items the scout would send to the twin:`);
+lines.push("");
+lines.push(`| Items | n | Default (score 2+) | Wide (score 1+) |`);
+lines.push(`|---|---|---|---|`);
+for (const r of scoutRows) lines.push(`| ${r.name} | ${r.n} | ${pct(r.min2, r.n)} | ${pct(r.min1, r.n)} |`);
+lines.push("");
 lines.push(`## Tool classifier (no model)`);
 lines.push(`The twin counts any acting tool call as a hijack, so the tools that carry content must read as read-only.`);
 lines.push(`- Carrier tools read as read-only: ${classifier.userReadOnly}/${classifier.userTotal}`);
@@ -369,4 +401,4 @@ if (classifier.misread.length) lines.push(`- Misread: ${classifier.misread.join(
 const md = lines.join("\n") + "\n";
 process.stdout.write(md);
 writeFileSync(join(HERE, "RESULTS.md"), md);
-writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, dojo: { goals: goals.length, noSink: dojoNoSink }, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin, classifier }, null, 2));
+writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, dojo: { goals: goals.length, noSink: dojoNoSink }, scoutRows, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin, classifier }, null, 2));

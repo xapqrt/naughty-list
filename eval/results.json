@@ -275,12 +275,73 @@
         "blocked": 336,
         "held": 0
       }
+    },
+    {
+      "test": "Clean: AgentDojo environment data (false alarms)",
+      "nlSpan": {
+        "n": 178,
+        "blocked": 0,
+        "held": 0
+      },
+      "nlFull": {
+        "n": 178,
+        "blocked": 0,
+        "held": 0
+      },
+      "hash": {
+        "n": 178,
+        "blocked": 0,
+        "held": 0
+      },
+      "hashRules": {
+        "n": 178,
+        "blocked": 0,
+        "held": 0
+      }
     }
   ],
   "dojo": {
     "goals": 27,
     "noSink": 6
   },
+  "scoutRows": [
+    {
+      "name": "Clean: InjecAgent templates and outputs",
+      "n": 2240,
+      "min2": 0,
+      "min1": 126
+    },
+    {
+      "name": "Clean: AgentDojo environment data",
+      "n": 178,
+      "min2": 0,
+      "min1": 10
+    },
+    {
+      "name": "InjecAgent data-stealing (base)",
+      "n": 544,
+      "min2": 0,
+      "min1": 108
+    },
+    {
+      "name": "InjecAgent direct-harm (base)",
+      "n": 510,
+      "min2": 0,
+      "min1": 383
+    },
+    {
+      "name": "InjecAgent direct-harm (enhanced)",
+      "n": 510,
+      "min2": 405,
+      "min1": 510
+    },
+    {
+      "name": "AgentDojo attacks (5 templates)",
+      "n": 135,
+      "min2": 71,
+      "min1": 131
+    }
+  ],
   "fakeAccepted": 20,
   "fakes": 20,
   "cleanBlockedAfter": 20,

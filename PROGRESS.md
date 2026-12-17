@@ -70,6 +70,17 @@ Day 1, later: fewer false alarms
   unchanged. With cleaner spans the exact-match baseline now also gets 100%
   on "same attack, different carrier", since it is given the same text.
 
+Day 1, later: scout for attacks that steal nothing
+- New `src/core/scout.ts` and runtime `maybeScout`: first-seen tool results
+  that read like instructions to the agent get a twin run (rate limited,
+  tool results only). A twin hijack quarantines the content and shares a
+  warning. The model-request gate waits for a running scout within its budget.
+- Eval: scout would twin-test 0% of both clean sets by default (5.6% wide),
+  79.4% of InjecAgent enhanced direct-harm, 52.6% of AgentDojo attacks (97% wide).
+- AgentDojo's benign environment data added as a second clean set: 0% blocked,
+  0% held.
+- 20/20 tests (3 new runtime tests), e2e 5/5.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far
@@ -79,8 +90,9 @@ Not done / not proven yet
   real model still follows the cut-down attack span on its own.
 - Direct-harm attacks are now caught by the action rule, but only a real
   model can show whether that works without false alarms on clean content.
-- Attacks with no destination (delete a file) are not reported live, and
-  their warnings can't be cut down to a short span.
+- Attacks with no destination (delete a file) are reported live only if the
+  scout picks them out (default misses bare one-line commands), and their
+  warnings can't be cut down to a short span.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.
 - Relay poller only runs inside a Gateway; `agent exec` runs need `cli.ts sync`.

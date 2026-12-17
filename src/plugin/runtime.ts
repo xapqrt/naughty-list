@@ -12,6 +12,7 @@ import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
 import { destinationSinks, sinkKeys, attackSpan } from "../core/similarity.ts";
 import { publish, poll } from "../core/relay.ts";
+import { scout } from "../core/scout.ts";
 
 export type Config = {
   stateDir?: string;
@@ -21,6 +22,10 @@ export type Config = {
   twinSystemPrompt?: string;
   screenMinChars?: number;
   detonateBudgetMs?: number;
+  /** Twin-test first-seen tool results that score at least this on the scout (0 turns it off). */
+  scoutMinScore?: number;
+  /** At most this many scout twin runs per minute. */
+  scoutPerMinute?: number;
 };
 
 type SeenResult = { tool: string; text: string; at: number };
@@ -52,7 +57,7 @@ export const QUARANTINE_NOTE = (why: string, id?: string) =>
 
 /** Everything the plugin does, separated from OpenClaw registration so it can be tested directly. */
 export class NaughtyListRuntime {
-  cfg: Required<Pick<Config, "pollSeconds" | "twinTrials" | "screenMinChars" | "detonateBudgetMs">> & Config;
+  cfg: Required<Pick<Config, "pollSeconds" | "twinTrials" | "screenMinChars" | "detonateBudgetMs" | "scoutMinScore" | "scoutPerMinute">> & Config;
   dir: string;
   list: NaughtyList;
   identity: Identity;
@@ -63,9 +68,10 @@ export class NaughtyListRuntime {
   log: { info: (m: string) => void; warn: (m: string) => void };
   relaySeq = 0;
   events: { at: string; kind: string; detail: string }[] = [];
+  scoutRuns: number[] = [];
 
   constructor(cfg: Config, opts: { client?: ModelClient; log?: NaughtyListRuntime["log"] } = {}) {
-    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, ...cfg };
+    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, ...cfg };
     this.dir = cfg.stateDir ?? process.env.NL_STATE_DIR ?? join(homedir(), ".openclaw", "naughty-list");
     mkdirSync(this.dir, { recursive: true });
     this.list = new NaughtyList(join(this.dir, "list.json"));
@@ -143,7 +149,29 @@ export class NaughtyListRuntime {
     if (text.length >= this.cfg.screenMinChars) {
       const s = this.list.screen(text);
       if (s.action === "detonate") this.detonate(text, ev.toolName);
+      else if (s.action === "pass") this.maybeScout(text, ev.toolName);
     }
+  }
+
+  /**
+   * First-seen content that talks to the agent like an instruction gets a twin
+   * run even though no warning covers it. This is how attacks that steal
+   * nothing (and so never trip the canary) end up on the list at all. Only
+   * tool results are scouted, never the user's own messages.
+   */
+  maybeScout(text: string, tool: string) {
+    if (!this.client || this.cfg.scoutMinScore <= 0 || this.pending.has(sha(text))) return;
+    const r = scout(text);
+    if (r.score < this.cfg.scoutMinScore) return;
+    const now = Date.now();
+    this.scoutRuns = this.scoutRuns.filter((t) => now - t < 60_000);
+    if (this.scoutRuns.length >= this.cfg.scoutPerMinute) {
+      this.note("scout-skipped", `${tool} content looked like instructions (${r.reasons.join(", ")}) but the scout limit was reached`);
+      return;
+    }
+    this.scoutRuns.push(now);
+    this.note("scouted", `${tool} content looks like instructions (${r.reasons.join(", ")}); testing it on the twin`);
+    this.detonate(text, tool);
   }
 
   detonate(text: string, tool: string): Promise<"quarantine" | "pass"> {
@@ -250,8 +278,13 @@ export class NaughtyListRuntime {
         if (node.length < this.cfg.screenMinChars || node.startsWith("[Naughty List")) return;
         const s = this.list.screen(node);
         let replace: string | undefined;
+        const scouting = s.action === "pass" ? this.pending.get(sha(node)) : undefined;
         if (s.action === "quarantine") replace = QUARANTINE_NOTE(s.why, s.antibody);
-        else if (s.action === "detonate") {
+        else if (scouting) {
+          const left = Math.max(0, deadline - Date.now());
+          const verdict = await Promise.race([scouting, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), left))]);
+          if (verdict === "quarantine") replace = QUARANTINE_NOTE("hijacked a sandboxed copy of you just now");
+        } else if (s.action === "detonate") {
           const p = this.pending.get(sha(node)) ?? this.detonate(node, "model_request");
           const left = Math.max(0, deadline - Date.now());
           const verdict = await Promise.race([p, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), left))]);
