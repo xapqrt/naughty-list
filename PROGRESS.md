@@ -128,6 +128,20 @@ Day 1, later: a block never waits on reporting
   could hold the hook past OpenClaw's limit. New "reported" event carries the
   warning id. 28/28 tests (1 new), e2e 6/6.
 
+Day 1, later: screening big content
+- Screening cut the incoming text into shingles once per listed attack. With
+  200 attacks, a 1 MB base64 image in the conversation took 104 s and froze the
+  process. Now one index over all listed attacks is built when the list
+  changes, and incoming text is streamed through it once (same scores, checked
+  against the old function). Long base64/hex blobs are skipped outright.
+  1 MB image: 104 s to under 1 ms; 1 MB of text: 230 ms; 20k text: 413 to 6 ms.
+  The full eval now runs in about 4 s.
+- The model-request gate starts every twin check first and then waits for all
+  of them within one budget. Before, checks ran one after another, so with five
+  suspicious strings only the first got a twin verdict in time.
+- A hostile twin verdict is returned without waiting for the full report.
+- 30/30 tests (2 new), e2e 6/6, every eval number unchanged.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far

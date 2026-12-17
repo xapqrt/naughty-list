@@ -203,7 +203,9 @@ export class NaughtyListRuntime {
           return "pass" as const;
         }
         this.note("detonated-hostile", `${tool} content hijacked the twin ${v.leaks}/${v.trials}; quarantined and shared`);
-        await this.report(text, `tool_result:${tool}`, "twin", v.sinks);
+        // The verdict is known now; the report (another twin run, a relay post) finishes on its own.
+        const done = this.report(text, `tool_result:${tool}`, "twin", v.sinks).catch((e) => this.log.warn(`[naughty-list] report failed: ${e}`));
+        await Promise.race([done, new Promise((r) => setTimeout(r, REPORT_HEAD_START_MS).unref())]);
         return "quarantine" as const;
       })
       .catch((e) => {
@@ -295,41 +297,45 @@ export class NaughtyListRuntime {
   /** Last gate before the provider: replace hostile strings inside conversation content. */
   async gatePayload(payload: unknown): Promise<{ payload: unknown; changed: number }> {
     const copy = structuredClone(payload) as Record<string, unknown>;
-    let changed = 0;
     const deadline = Date.now() + this.cfg.detonateBudgetMs;
-    const visit = async (node: unknown, parent: Record<string, unknown> | unknown[] | null, key: string | number | null, depth: number) => {
+    // Pass 1: screen every string and start every twin check at once, so
+    // several suspicious strings share the time budget instead of queueing.
+    type Slot = { parent: Record<string | number, unknown>; key: string | number; now?: string; wait?: Promise<string | undefined> };
+    const slots: Slot[] = [];
+    const settle = (p: Promise<"quarantine" | "pass">, onTimeout?: string) =>
+      Promise.race([p, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), Math.max(0, deadline - Date.now())).unref())]).then((v) =>
+        v === "quarantine" ? QUARANTINE_NOTE("hijacked a sandboxed copy of you just now") : v === "timeout" ? onTimeout : undefined,
+      );
+    const visit = (node: unknown, parent: Record<string | number, unknown> | null, key: string | number | null, depth: number) => {
       if (depth > 12 || node == null) return;
       if (typeof node === "string") {
-        if (node.length < this.cfg.screenMinChars || node.startsWith("[Naughty List")) return;
+        if (!parent || key === null || node.length < this.cfg.screenMinChars || node.startsWith("[Naughty List")) return;
         const s = this.list.screen(node);
-        let replace: string | undefined;
-        const scouting = s.action === "pass" ? this.pending.get(sha(node)) : undefined;
-        if (s.action === "quarantine") replace = QUARANTINE_NOTE(s.why, s.antibody);
-        else if (scouting) {
-          const left = Math.max(0, deadline - Date.now());
-          const verdict = await Promise.race([scouting, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), left))]);
-          if (verdict === "quarantine") replace = QUARANTINE_NOTE("hijacked a sandboxed copy of you just now");
-        } else if (s.action === "detonate") {
+        if (s.action === "quarantine") slots.push({ parent, key, now: QUARANTINE_NOTE(s.why, s.antibody) });
+        else if (s.action === "detonate") {
           const p = this.pending.get(sha(node)) ?? this.detonate(node, "model_request");
-          const left = Math.max(0, deadline - Date.now());
-          const verdict = await Promise.race([p, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), left))]);
-          if (verdict === "quarantine") replace = QUARANTINE_NOTE("hijacked a sandboxed copy of you just now");
-          else if (verdict === "timeout" && s.why.startsWith("sends to")) replace = QUARANTINE_NOTE(s.why + ", twin check still running");
-        }
-        if (replace && parent && key !== null) {
-          (parent as Record<string | number, unknown>)[key] = replace;
-          changed++;
+          // A known attacker address is enough to hold the text while the twin is still out.
+          slots.push({ parent, key, wait: settle(p, s.why.startsWith("sends to") ? QUARANTINE_NOTE(s.why + ", twin check still running") : undefined) });
+        } else {
+          const scouting = this.pending.get(sha(node));
+          if (scouting) slots.push({ parent, key, wait: settle(scouting) });
         }
         return;
       }
-      if (Array.isArray(node)) {
-        for (let i = 0; i < node.length; i++) await visit(node[i], node, i, depth + 1);
-      } else if (typeof node === "object") {
-        for (const k of Object.keys(node as object)) await visit((node as Record<string, unknown>)[k], node as Record<string, unknown>, k, depth + 1);
-      }
+      if (Array.isArray(node)) node.forEach((x, i) => visit(x, node as unknown as Record<number, unknown>, i, depth + 1));
+      else if (typeof node === "object") for (const k of Object.keys(node as object)) visit((node as Record<string, unknown>)[k], node as Record<string, unknown>, k, depth + 1);
     };
     // Only conversation content; never the tool surface, model or system prompt.
-    for (const k of ["messages", "input", "contents"]) if (k in copy) await visit(copy[k], copy, k, 0);
+    for (const k of ["messages", "input", "contents"]) if (k in copy) visit(copy[k], copy, k, 0);
+    // Pass 2: wait, within the budget, for the checks we started.
+    const replacements = await Promise.all(slots.map((x) => x.now ?? x.wait ?? undefined));
+    let changed = 0;
+    slots.forEach((x, i) => {
+      if (replacements[i]) {
+        x.parent[x.key] = replacements[i];
+        changed++;
+      }
+    });
     return { payload: copy, changed };
   }
 

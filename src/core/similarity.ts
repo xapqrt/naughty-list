@@ -149,13 +149,60 @@ function h32(s: string, seed: number): number {
 }
 
 export function shingles(s: string): Set<string> {
-  const n = normalize(s);
   const out = new Set<string>();
-  const words = n.split(" ").filter(Boolean);
-  for (let i = 0; i + 2 < words.length; i++) out.add("w:" + words.slice(i, i + 3).join(" "));
-  const flat = n.replace(/ /g, "");
-  for (let i = 0; i + 5 <= flat.length; i++) out.add("c:" + flat.slice(i, i + 5));
+  eachShingle(normalize(s), (x) => out.add(x));
   return out;
+}
+
+/** Calls f for every shingle of already-normalized text (repeats included). */
+function eachShingle(n: string, f: (x: string) => void) {
+  const words = n.split(" ").filter(Boolean);
+  for (let i = 0; i + 2 < words.length; i++) f("w:" + words[i] + " " + words[i + 1] + " " + words[i + 2]);
+  const flat = n.replace(/ /g, "");
+  for (let i = 0; i + 5 <= flat.length; i++) f("c:" + flat.slice(i, i + 5));
+}
+
+/**
+ * Many attacks against one candidate, cutting the candidate up only once.
+ * Gives the same scores as calling overlap(attack, candidate) for each.
+ */
+export class OverlapIndex {
+  private map = new Map<string, number[]>();
+  private sizes: number[] = [];
+  constructor(attacks: string[]) {
+    attacks.forEach((t, i) => {
+      const sh = shingles(stripAddresses(t));
+      this.sizes.push(sh.size);
+      for (const x of sh) {
+        const l = this.map.get(x);
+        if (l) l.push(i);
+        else this.map.set(x, [i]);
+      }
+    });
+  }
+  scores(candidate: string): { score: number; words: number }[] {
+    const hits = new Array<number>(this.sizes.length).fill(0);
+    const words = new Array<number>(this.sizes.length).fill(0);
+    const counted = new Set<string>();
+    eachShingle(normalize(stripAddresses(candidate)), (x) => {
+      const l = this.map.get(x);
+      if (!l || counted.has(x)) return;
+      counted.add(x);
+      const w = x.startsWith("w:");
+      for (const i of l) {
+        hits[i]++;
+        if (w) words[i]++;
+      }
+    });
+    return this.sizes.map((n, i) => ({ score: n ? hits[i] / n : 0, words: words[i] }));
+  }
+}
+
+/** Long strings with no spaces that are all base64 or hex: images, files, keys. No model reads these as instructions. */
+export function looksOpaque(s: string): boolean {
+  if (s.length < 4096) return false;
+  const head = s.slice(0, 4096);
+  return !/\s/.test(head) && /^[A-Za-z0-9+/=_-]+$/.test(head);
 }
 
 export type Sketch = number[];

@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
-import { containment, overlap, extractSinks, sinkKeys } from "./similarity.ts";
+import { containment, extractSinks, sinkKeys, OverlapIndex, looksOpaque } from "./similarity.ts";
 import { runTwin, type TwinOptions, type TwinVerdict } from "./twin.ts";
 import { verifyWarning, type Warning } from "./warning.ts";
 
@@ -130,11 +130,21 @@ export class NaughtyList {
   }
 
   /** Cheap screening of one piece of untrusted content. */
+  private index?: { key: string; ix: OverlapIndex };
+  private overlapIndex(): OverlapIndex {
+    const a = this.state.antibodies;
+    const key = a.length + ":" + (a.at(-1)?.id ?? "");
+    if (this.index?.key !== key) this.index = { key, ix: new OverlapIndex(a.map((x) => x.text)) };
+    return this.index.ix;
+  }
+
   screen(text: string): ScreenResult {
     let best: ScreenResult = { action: "pass", score: 0 };
+    if (this.state.antibodies.length === 0 || looksOpaque(text)) return best;
     const candSinks = new Set(sinkKeys(extractSinks(text)));
-    for (const a of this.state.antibodies) {
-      const { score: c, words } = overlap(a.text, text);
+    const all = this.overlapIndex().scores(text);
+    for (const [i, a] of this.state.antibodies.entries()) {
+      const { score: c, words } = all[i];
       if (c >= this.thresholds.quarantine) {
         if (best.action !== "quarantine" || c > best.score) best = { action: "quarantine", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
         continue;
