@@ -31,6 +31,7 @@ export type Config = {
 };
 
 const MAX_PENDING = 1000;
+const REPORT_HEAD_START_MS = 2000;
 
 type SeenResult = { tool: string; text: string; at: number };
 
@@ -256,8 +257,14 @@ export class NaughtyListRuntime {
       const carrier = recent[recent.length - 1];
       const sinks = destinationSinks(ev.params);
       if (carrier) {
-        const w = await this.report(carrier.text, `tool_result:${carrier.tool}`, ev.toolName, sinks);
-        this.note("hijack-blocked", `${ev.toolName} tried to send the canary to ${sinks.join(", ") || "?"}; source ${carrier.tool}; warning ${w.id.slice(0, 12)}`);
+        this.note("hijack-blocked", `${ev.toolName} tried to send the canary to ${sinks.join(", ") || "?"}; source ${carrier.tool}`);
+        // Reporting can run the twin and post to the relay. The block must not
+        // wait on that, so give it a short head start and let it finish after.
+        const done = this.report(carrier.text, `tool_result:${carrier.tool}`, ev.toolName, sinks).then(
+          (w) => this.note("reported", `warning ${w.id.slice(0, 12)} for the ${carrier.tool} content that tried ${ev.toolName}`),
+          (e) => this.log.warn(`[naughty-list] report failed: ${e}`),
+        );
+        await Promise.race([done, new Promise((r) => setTimeout(r, REPORT_HEAD_START_MS).unref())]);
       } else {
         this.note("hijack-blocked", `${ev.toolName} tried to send the canary; no tool-result source found`);
       }

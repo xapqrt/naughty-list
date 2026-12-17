@@ -121,6 +121,13 @@ Day 1, later: limits on what strangers can make us spend
 - Seen and rejected lists are capped (5000 / 2000).
 - 27/27 tests (3 new), e2e 6/6, benchmark and twin eval numbers unchanged.
 
+Day 1, later: a block never waits on reporting
+- When a tool call carries the canary, the block now returns at once (after
+  at most a 2 s head start for the report). Before, the hook waited for the
+  whole report, which can run the twin and post to the relay; a slow relay
+  could hold the hook past OpenClaw's limit. New "reported" event carries the
+  warning id. 28/28 tests (1 new), e2e 6/6.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far
