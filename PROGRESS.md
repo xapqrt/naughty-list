@@ -110,8 +110,8 @@ Day 1, later: limits on what strangers can make us spend
 - Anyone can post a signed warning with a free key, and each one costs a
   receiver a twin run. Receivers now test at most `verifyPerPoll` (default 5)
   per poll; the relay cursor only moves past what was handled, so the rest
-  wait on the relay instead of being dropped. A flood still delays real
-  warnings (first in, first tested); per-issuer reputation would help.
+  wait on the relay instead of being dropped. (Superseded below by a ranked
+  local backlog.)
 - The same attack text under another key or date is tested once: a copy of a
   listed attack is skipped and a copy of a rejected one is rejected free.
 - Warnings must have a string carrier and tool, at most 50 string sinks, a
@@ -142,6 +142,20 @@ Day 1, later: screening big content
 - A hostile twin verdict is returned without waiting for the full report.
 - Relay polls no longer overlap when one outlasts the poll interval.
 - 31/31 tests (3 new), e2e 6/6, every eval number unchanged.
+
+Day 1, later: sender track records
+- Each receiver keeps a record per sender: warnings its twin confirmed and
+  ones it did not. Warnings are tested in this order: ones whose twin run
+  failed last time, senders with a good record, then new senders oldest first.
+  Senders with 3+ failed warnings and none confirmed are ignored. The record
+  never makes a warning count; only the twin does.
+- Fetched warnings wait in a local backlog (capped at 500, lowest-ranked
+  dropped first) instead of on the relay, so they can be reordered. Only twin
+  runs use up the per-poll budget; bad signatures and known texts are free.
+- Effect: a flood from fresh keys now delays only other new senders, not
+  peers with a record. Limit: an honest peer whose first three warnings don't
+  fool our model is ignored from then on.
+- 32/32 tests (1 new), e2e 6/6.
 
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service

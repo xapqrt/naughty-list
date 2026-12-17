@@ -36,6 +36,10 @@ accepted. If not, it is rejected, however many people signed or voted for it.
 - Warnings travel over an untrusted relay, signed with ed25519.
 - Receivers replay each warning on their twin. Attacker addresses are taken
   from what the twin actually did, never from the sender's claim.
+- Since anyone can post a warning, each receiver tests only a few per poll.
+  Senders whose earlier warnings held up on its twin go first; senders whose
+  warnings keep failing are ignored. A sender's record only decides the order,
+  never whether a warning is accepted.
 - `before_model_request` and `tool_result_persist` screen incoming content
   before the model sees it: clear matches are removed, related content is
   tested on the twin first, and calls to a proven attacker address are blocked.

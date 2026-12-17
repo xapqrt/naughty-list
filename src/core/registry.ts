@@ -74,6 +74,18 @@ export class NaughtyList {
     this.save();
   }
 
+  /**
+   * Each peer's track record: warnings of theirs our own twin confirmed, and
+   * ones it did not. Used only to decide what to test first, never to accept.
+   */
+  issuerRecords(): Map<string, { accepted: number; rejected: number }> {
+    const m = new Map<string, { accepted: number; rejected: number }>();
+    const get = (k: string) => m.get(k) ?? (m.set(k, { accepted: 0, rejected: 0 }), m.get(k)!);
+    for (const a of this.state.antibodies) if (a.source === "peer") get(a.issuer).accepted++;
+    for (const r of this.state.rejected) get(r.issuer).rejected++;
+    return m;
+  }
+
   private markSeen(id: string) {
     this.state.seen.push(id);
     if (this.state.seen.length > MAX_SEEN) this.state.seen.splice(0, this.state.seen.length - MAX_SEEN);

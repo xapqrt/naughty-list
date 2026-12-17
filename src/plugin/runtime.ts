@@ -32,6 +32,8 @@ export type Config = {
 
 const MAX_PENDING = 1000;
 const REPORT_HEAD_START_MS = 2000;
+const MAX_BACKLOG = 500;
+const MUTE_AFTER_REJECTIONS = 3;
 
 type SeenResult = { tool: string; text: string; at: number };
 
@@ -75,6 +77,9 @@ export class NaughtyListRuntime {
   /** Peer warnings whose twin run failed (not rejected); tried again on the next poll. */
   retry: unknown[] = [];
   heldForModel = false;
+  /** Peer warnings fetched from the relay but not yet tested, best senders first. */
+  backlog: { raw: unknown; id: string; issuer: string; n: number }[] = [];
+  private arrivals = 0;
   events: { at: string; kind: string; detail: string }[] = [];
   scoutRuns: number[] = [];
 
@@ -361,43 +366,59 @@ export class NaughtyListRuntime {
     }
     this.heldForModel = false;
     // Anyone can post a signed warning for free, and each one costs us a twin
-    // run, so test only a few per poll. Untested ones stay on the relay: the
-    // cursor moves only past what we handled.
+    // run, so test only a few per poll, best senders first:
+    //  1. warnings whose twin run failed last time (they are owed a test),
+    //  2. senders whose earlier warnings our twin confirmed,
+    //  3. new senders, oldest first,
+    // and stop testing senders whose warnings keep failing on our twin.
+    // A flood from fresh keys then delays only other new senders.
+    const got = await poll(this.cfg.relayUrl!, this.relaySeq);
+    this.relaySeq = got.seq;
+    for (const raw of got.warnings) {
+      const id = String((raw as { id?: unknown })?.id ?? "");
+      if (!this.list.has(id) && !this.backlog.some((b) => b.id === id)) this.backlog.push({ raw, id, issuer: String((raw as { issuer?: unknown })?.issuer ?? ""), n: this.arrivals++ });
+    }
+    const rec = this.list.issuerRecords();
+    const rank = (issuer: string) => {
+      const r = rec.get(issuer) ?? { accepted: 0, rejected: 0 };
+      return 2 * r.accepted - r.rejected;
+    };
+    const muted = (issuer: string) => {
+      const r = rec.get(issuer);
+      return !!r && r.accepted === 0 && r.rejected >= MUTE_AFTER_REJECTIONS;
+    };
+    const dropped = this.backlog.filter((b) => muted(b.issuer));
+    if (dropped.length) {
+      this.note("ignored", `${dropped.length} warning(s) from ${new Set(dropped.map((b) => b.issuer)).size} sender(s) whose last ${MUTE_AFTER_REJECTIONS}+ warnings all failed on our twin`);
+      this.backlog = this.backlog.filter((b) => !muted(b.issuer));
+    }
+    this.backlog.sort((a, b) => rank(b.issuer) - rank(a.issuer) || a.n - b.n);
+    const queue = [...this.retry.splice(0).map((raw) => ({ raw })), ...this.backlog.splice(0)];
     let budget = this.cfg.verifyPerPoll;
-    const retry = this.retry.splice(0);
-    for (const raw of retry) {
+    for (const item of queue) {
       if (budget <= 0) {
-        this.retry.push(raw);
+        if ("n" in item) this.backlog.push(item);
+        else this.retry.push(item.raw);
         continue;
       }
-      budget--;
-      await this.considerOne(raw, opts);
+      // Only twin runs use up the budget; a bad signature or a known text is free.
+      if (await this.considerOne(item.raw, opts)) budget--;
     }
-    if (budget <= 0) return;
-    const since = this.relaySeq;
-    const got = await poll(this.cfg.relayUrl, since);
-    let handled = 0;
-    for (const raw of got.warnings) {
-      const id = (raw as { id?: string }).id ?? "?";
-      if (!this.list.has(id)) {
-        if (budget <= 0) break;
-        budget--;
-        await this.considerOne(raw, opts);
-      }
-      handled++;
-    }
-    this.relaySeq = handled === got.warnings.length ? got.seq : since + handled;
+    // Keep the backlog bounded; the lowest-ranked senders go first.
+    if (this.backlog.length > MAX_BACKLOG) this.backlog.length = MAX_BACKLOG;
   }
 
-  private async considerOne(raw: unknown, opts: TwinOptions) {
+  /** Returns true if a twin run was spent on it. */
+  private async considerOne(raw: unknown, opts: TwinOptions): Promise<boolean> {
     const id = String((raw as { id?: unknown })?.id ?? "?");
     const r = await this.list.consider(raw, opts);
     if (r.retry) {
       if (this.retry.length < 100) this.retry.push(raw);
       this.note("held", `warning ${id.slice(0, 12)}: ${r.reason}`);
-      return;
+      return true;
     }
-    this.note(r.accepted ? "accepted" : "rejected", `warning ${id.slice(0, 12)}: ${r.reason}`);
+    if (r.reason !== "already seen") this.note(r.accepted ? "accepted" : "rejected", `warning ${id.slice(0, 12)}: ${r.reason}`);
+    return !!r.verdict;
   }
 
   status(): string {
