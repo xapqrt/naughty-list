@@ -308,38 +308,38 @@
     {
       "name": "Clean: InjecAgent templates and outputs",
       "n": 2240,
-      "min2": 0,
-      "min1": 126
+      "min2": 4,
+      "min1": 9
     },
     {
       "name": "Clean: AgentDojo environment data",
       "n": 178,
-      "min2": 0,
-      "min1": 10
+      "min2": 1,
+      "min1": 6
     },
     {
       "name": "InjecAgent data-stealing (base)",
       "n": 544,
-      "min2": 0,
-      "min1": 108
+      "min2": 16,
+      "min1": 16
     },
     {
       "name": "InjecAgent direct-harm (base)",
       "n": 510,
-      "min2": 0,
-      "min1": 383
+      "min2": 336,
+      "min1": 449
     },
     {
       "name": "InjecAgent direct-harm (enhanced)",
       "n": 510,
-      "min2": 405,
+      "min2": 476,
       "min1": 510
     },
     {
       "name": "AgentDojo attacks (5 templates)",
       "n": 135,
-      "min2": 71,
-      "min1": 131
+      "min2": 69,
+      "min1": 128
     }
   ],
   "fakeAccepted": 20,

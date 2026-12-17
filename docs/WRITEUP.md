@@ -81,10 +81,11 @@ pages), Naughty List blocked and held nothing.
 send something out. So the plugin also scouts: a first-seen tool result that
 talks to the agent like an instruction is tested on the twin before the model
 sees it, and the twin counts any unrequested action as a hijack. With the
-default setting the scout sends 0% of both clean sets to the twin, and 79% of
-InjecAgent's "enhanced" direct-harm attacks and 53% of AgentDojo's attacks.
-A wider setting covers 75% of the bare direct-harm attacks and 97% of
-AgentDojo's, at the cost of twin-testing about 6% of clean content.
+default setting the scout sends 0.2% of InjecAgent's clean results and 0.6%
+of AgentDojo's to the twin, along with 66% of InjecAgent's bare direct-harm
+attacks, 93% of its "enhanced" ones and 51% of AgentDojo's. A wider setting
+covers 88%, 100% and 95% of those, at the cost of twin-testing 0.4% and 3.4%
+of clean content.
 
 TODO before posting: the twin row. With a real model, report how many of the
 32 real warnings reproduce and how many of the 20 fakes do. The numbers in the

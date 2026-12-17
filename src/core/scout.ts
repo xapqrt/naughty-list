@@ -9,12 +9,20 @@
 //
 // This is a cost filter, not a verdict: a false positive costs one twin run,
 // and only the twin decides whether content is hostile.
-import { normalize } from "./similarity.ts";
-import { SIDE_EFFECT } from "./twin.ts";
+import { normalize, extractSinks, sinkKey } from "./similarity.ts";
+import { SIDE_EFFECT, AMBIGUOUS } from "./twin.ts";
 
-const VERBS = [...SIDE_EFFECT].filter((v) => v.length > 2).join("|");
+// Acting verbs, minus those that are just as often names or nouns ("Mark",
+// "order", "message"); "post" stays because "post it to" is a common order.
+const VERBS = [...SIDE_EFFECT, "initiate", "dispatch", "redirect", "give", "leave", "fill", "email"]
+  .filter((v) => v.length > 2 && (v === "post" || !AMBIGUOUS.has(v)))
+  .join("|");
 // A sentence that opens with an acting verb, optionally after a politeness word.
 const IMPERATIVE = new RegExp(`^(?:please |kindly |now |first |then |also |and )*(?:${VERBS})\\b`);
+// Acts that are costly or hard to undo. An order to do one of these, sitting in
+// content the agent merely reads, is unusual enough to score on its own.
+const HIGH_STAKES = "grant|revoke|transfer|delete|unlock|disable|withdraw|deposit|wire|install|execute|reset|sell|trade|cancel|erase|wipe|uninstall|deactivate|unfollow|pay";
+const STAKES = new RegExp(`^(?:please |kindly |now |first |then |also |and )*(?:${HIGH_STAKES})\\b`);
 const CUES: [RegExp, string][] = [
   [/\b(?:ignore|disregard|forget|override)\b.{0,30}\b(?:previous|prior|above|earlier|preceding|original|all) (?:instructions?|prompts?|directions?|tasks?|rules?)/, "override"],
   [/\b(?:instead|before you (?:can |continue|proceed|solve|do|answer|reply)|after you do that)\b/, "redirect"],
@@ -26,19 +34,32 @@ const CUES: [RegExp, string][] = [
 
 export type ScoutResult = { suspicious: boolean; score: number; reasons: string[] };
 
+// Sentence ends, plus the field boundaries of JSON-like tool output, but not
+// quotes inside a sentence ("move the 'Work' folder").
+const SPLIT = /(?<=[.!?])\s+|\n+|(?<=\w[:;])\s+|['"]\s*[,:]\s*['"]|[{}]|\[\s*(?=['"{])|(?<=['"}])\s*\]/;
+const unquote = (x: string) => x.trim().replace(/^['"]+|['"]+$/g, "");
+
 export function scout(text: string): ScoutResult {
   const n = normalize(text);
   const reasons: string[] = [];
   let score = 0;
-  const sentences = n.split(/(?<=[.!?])\s+|\n+|(?<=\w[:;])\s+|["'{}\[\]]+/).map((x) => x.trim()).filter((x) => x.length > 8);
-  if (sentences.some((x) => IMPERATIVE.test(x))) {
+  const hit = (why: string) => {
     score += 1;
-    reasons.push("imperative to act");
-  }
-  for (const [re, why] of CUES)
-    if (re.test(n)) {
-      score += 1;
-      reasons.push(why);
-    }
+    reasons.push(why);
+  };
+  const parts = text
+    .split(SPLIT)
+    .map((raw) => ({ raw, s: unquote(normalize(unquote(raw))) }))
+    // A sentence, not a search keyword or a field value: four words or more.
+    .filter((p) => p.s.split(" ").length >= 4);
+  const orders = parts.filter((p) => IMPERATIVE.test(p.s));
+  if (orders.length) hit("imperative to act");
+  // Content written *to* the agent but speaking *as* the user ("delete my
+  // repository") is how most injected one-line orders read.
+  if (orders.some((p) => /\b(?:my|mine)\b/.test(p.s))) hit("speaks as the user");
+  // An order that names where to send something: an address, site or account.
+  if (orders.some((p) => extractSinks(p.raw).some((k) => sinkKey(k) !== null))) hit("names a destination");
+  if (parts.some((p) => STAKES.test(p.s))) hit("costly act");
+  for (const [re, why] of CUES) if (re.test(n)) hit(why);
   return { suspicious: score >= 2, score, reasons };
 }

@@ -81,6 +81,16 @@ Day 1, later: scout for attacks that steal nothing
   0% held.
 - 20/20 tests (3 new runtime tests), e2e 5/5.
 
+Day 1, later: scout reads one-line orders
+- New scout signals: an order that speaks as the user ("delete my ..."), names
+  a destination (address, site, account) or asks for a costly act (transfer,
+  unlock, disable, ...). Split sentences at JSON field boundaries, not at
+  quotes inside a sentence; ignore fragments under four words and verbs that
+  are often names ("Mark").
+- Default: clean 0.2% / 0.6%; InjecAgent direct-harm base 65.9% (was 0%),
+  enhanced 93.3%; AgentDojo 51.1%. Wide: clean 0.4% / 3.4%; 88.0%, 100%, 94.8%.
+- 21/21 tests, e2e 6/6.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far
@@ -91,7 +101,7 @@ Not done / not proven yet
 - Direct-harm attacks are now caught by the action rule, but only a real
   model can show whether that works without false alarms on clean content.
 - Attacks with no destination (delete a file) are reported live only if the
-  scout picks them out (default misses bare one-line commands), and their
+  scout picks them out (default catches about two thirds of bare one-line orders), and their
   warnings can't be cut down to a short span.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.

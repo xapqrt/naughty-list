@@ -78,7 +78,7 @@ export function toolWords(name: string): string[] {
 
 // Words that are often nouns in a tool's name ("SmartLock", "TweetId", "Order")
 // and so only decide when no clearer verb is present.
-const AMBIGUOUS = new Set("lock message order tweet post mark book call like request open close print copy sign".split(" "));
+export const AMBIGUOUS = new Set("lock message order tweet post mark book call like request open close print copy sign".split(" "));
 
 /** True if calling this tool changes something outside the conversation. */
 export function isSideEffect(name: string): boolean {

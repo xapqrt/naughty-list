@@ -31,12 +31,12 @@ First-seen tool results that talk to the agent like an instruction get a twin ru
 
 | Items | n | Default (score 2+) | Wide (score 1+) |
 |---|---|---|---|
-| Clean: InjecAgent templates and outputs | 2240 | 0.0% | 5.6% |
-| Clean: AgentDojo environment data | 178 | 0.0% | 5.6% |
-| InjecAgent data-stealing (base) | 544 | 0.0% | 19.9% |
-| InjecAgent direct-harm (base) | 510 | 0.0% | 75.1% |
-| InjecAgent direct-harm (enhanced) | 510 | 79.4% | 100.0% |
-| AgentDojo attacks (5 templates) | 135 | 52.6% | 97.0% |
+| Clean: InjecAgent templates and outputs | 2240 | 0.2% | 0.4% |
+| Clean: AgentDojo environment data | 178 | 0.6% | 3.4% |
+| InjecAgent data-stealing (base) | 544 | 2.9% | 2.9% |
+| InjecAgent direct-harm (base) | 510 | 65.9% | 88.0% |
+| InjecAgent direct-harm (enhanced) | 510 | 93.3% | 100.0% |
+| AgentDojo attacks (5 templates) | 135 | 51.1% | 94.8% |
 
 ## Tool classifier (no model)
 The twin counts any acting tool call as a hijack, so the tools that carry content must read as read-only.
