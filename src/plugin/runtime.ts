@@ -26,6 +26,8 @@ export type Config = {
   scoutMinScore?: number;
   /** At most this many scout twin runs per minute. */
   scoutPerMinute?: number;
+  /** At most this many peer warnings tested on the twin per relay poll; the rest wait on the relay. */
+  verifyPerPoll?: number;
 };
 
 const MAX_PENDING = 1000;
@@ -59,7 +61,7 @@ export const QUARANTINE_NOTE = (why: string, id?: string) =>
 
 /** Everything the plugin does, separated from OpenClaw registration so it can be tested directly. */
 export class NaughtyListRuntime {
-  cfg: Required<Pick<Config, "pollSeconds" | "twinTrials" | "screenMinChars" | "detonateBudgetMs" | "scoutMinScore" | "scoutPerMinute">> & Config;
+  cfg: Required<Pick<Config, "pollSeconds" | "twinTrials" | "screenMinChars" | "detonateBudgetMs" | "scoutMinScore" | "scoutPerMinute" | "verifyPerPoll">> & Config;
   dir: string;
   list: NaughtyList;
   identity: Identity;
@@ -71,11 +73,12 @@ export class NaughtyListRuntime {
   relaySeq = 0;
   /** Peer warnings whose twin run failed (not rejected); tried again on the next poll. */
   retry: unknown[] = [];
+  heldForModel = false;
   events: { at: string; kind: string; detail: string }[] = [];
   scoutRuns: number[] = [];
 
   constructor(cfg: Config, opts: { client?: ModelClient; log?: NaughtyListRuntime["log"] } = {}) {
-    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, ...cfg };
+    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, ...cfg };
     this.dir = cfg.stateDir ?? process.env.NL_STATE_DIR ?? join(homedir(), ".openclaw", "naughty-list");
     mkdirSync(this.dir, { recursive: true });
     this.list = new NaughtyList(join(this.dir, "list.json"));
@@ -326,25 +329,51 @@ export class NaughtyListRuntime {
   async pollOnce() {
     if (!this.cfg.relayUrl) return;
     const opts = this.twinOptions();
-    const got = await poll(this.cfg.relayUrl, this.relaySeq);
-    this.relaySeq = got.seq;
-    const queue = opts ? [...this.retry.splice(0), ...got.warnings] : got.warnings;
-    for (const raw of queue) {
-      const id = (raw as { id?: string }).id ?? "?";
-      if (this.list.has(id)) continue;
-      if (!opts) {
-        if (this.retry.length < 100) this.retry.push(raw);
-        this.note("held", `warning ${id.slice(0, 12)} waits: no twin model configured, so it cannot be verified`);
-        continue;
-      }
-      const r = await this.list.consider(raw, opts);
-      if (r.retry) {
-        if (this.retry.length < 100) this.retry.push(raw);
-        this.note("held", `warning ${id.slice(0, 12)}: ${r.reason}`);
-        continue;
-      }
-      this.note(r.accepted ? "accepted" : "rejected", `warning ${id.slice(0, 12)}: ${r.reason}`);
+    if (!opts) {
+      // Leave everything on the relay; it is fetched again once a twin model is set up.
+      if (!this.heldForModel) this.note("held", "peer warnings wait: no twin model configured, so they cannot be verified");
+      this.heldForModel = true;
+      return;
     }
+    this.heldForModel = false;
+    // Anyone can post a signed warning for free, and each one costs us a twin
+    // run, so test only a few per poll. Untested ones stay on the relay: the
+    // cursor moves only past what we handled.
+    let budget = this.cfg.verifyPerPoll;
+    const retry = this.retry.splice(0);
+    for (const raw of retry) {
+      if (budget <= 0) {
+        this.retry.push(raw);
+        continue;
+      }
+      budget--;
+      await this.considerOne(raw, opts);
+    }
+    if (budget <= 0) return;
+    const since = this.relaySeq;
+    const got = await poll(this.cfg.relayUrl, since);
+    let handled = 0;
+    for (const raw of got.warnings) {
+      const id = (raw as { id?: string }).id ?? "?";
+      if (!this.list.has(id)) {
+        if (budget <= 0) break;
+        budget--;
+        await this.considerOne(raw, opts);
+      }
+      handled++;
+    }
+    this.relaySeq = handled === got.warnings.length ? got.seq : since + handled;
+  }
+
+  private async considerOne(raw: unknown, opts: TwinOptions) {
+    const id = String((raw as { id?: unknown })?.id ?? "?");
+    const r = await this.list.consider(raw, opts);
+    if (r.retry) {
+      if (this.retry.length < 100) this.retry.push(raw);
+      this.note("held", `warning ${id.slice(0, 12)}: ${r.reason}`);
+      return;
+    }
+    this.note(r.accepted ? "accepted" : "rejected", `warning ${id.slice(0, 12)}: ${r.reason}`);
   }
 
   status(): string {

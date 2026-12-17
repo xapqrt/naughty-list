@@ -106,6 +106,21 @@ Day 1, later: code review fixes
 - The verdict cache and the per-session list are now bounded (1000 / 200).
 - 24/24 tests (3 new), e2e 6/6, benchmark numbers unchanged.
 
+Day 1, later: limits on what strangers can make us spend
+- Anyone can post a signed warning with a free key, and each one costs a
+  receiver a twin run. Receivers now test at most `verifyPerPoll` (default 5)
+  per poll; the relay cursor only moves past what was handled, so the rest
+  wait on the relay instead of being dropped. A flood still delays real
+  warnings (first in, first tested); per-issuer reputation would help.
+- The same attack text under another key or date is tested once: a copy of a
+  listed attack is skipped and a copy of a rejected one is rejected free.
+- Warnings must have a string carrier and tool, at most 50 string sinks, a
+  short note and a date no more than an hour ahead. Relay answers are checked
+  for shape, and relay calls time out after 15 s.
+- Without a twin model, peer warnings now stay on the relay until one is set up.
+- Seen and rejected lists are capped (5000 / 2000).
+- 27/27 tests (3 new), e2e 6/6, benchmark and twin eval numbers unchanged.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far

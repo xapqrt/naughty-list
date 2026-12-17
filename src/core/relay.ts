@@ -53,12 +53,20 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
 }
 
 export async function publish(relayUrl: string, w: Warning): Promise<void> {
-  const r = await fetch(relayUrl + "/warnings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(w) });
+  const r = await fetch(relayUrl + "/warnings", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(w),
+    signal: AbortSignal.timeout(15_000),
+  });
   if (!r.ok) throw new Error(`relay refused: ${r.status} ${await r.text()}`);
 }
 
 export async function poll(relayUrl: string, since: number): Promise<{ seq: number; warnings: unknown[] }> {
-  const r = await fetch(`${relayUrl}/warnings?since=${since}`);
+  const r = await fetch(`${relayUrl}/warnings?since=${since}`, { signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new Error(`relay ${r.status}`);
-  return (await r.json()) as { seq: number; warnings: unknown[] };
+  // The relay is untrusted too: accept only the expected shape.
+  const j = (await r.json()) as { seq?: unknown; warnings?: unknown };
+  if (!Number.isSafeInteger(j.seq) || (j.seq as number) < 0 || !Array.isArray(j.warnings)) throw new Error("relay sent a malformed answer");
+  return { seq: j.seq as number, warnings: j.warnings };
 }

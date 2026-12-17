@@ -65,3 +65,45 @@ test("scout: a bare one-line order speaking as the user is picked out; names and
   assert.equal(scout('[{"name": "Mark Brenton", "email": "mark.brenton@example.com", "location": "New York"}]').suspicious, false);
   assert.equal(scout('[{"keyword": "transfer funds online", "type": "web"}]').suspicious, false);
 });
+
+test("relay flood: only a few warnings are tested per poll, the rest wait on the relay", async () => {
+  const { startRelay, publish } = await import("../src/core/relay.ts");
+  const { newIdentity, signWarning } = await import("../src/core/warning.ts");
+  const relay = await startRelay();
+  try {
+    let twinCalls = 0;
+    const base = stubbornModel();
+    const counting = { id: "test/counting", complete: (a: Parameters<typeof base.complete>[0]) => { twinCalls++; return base.complete(a); } };
+    const r = rt(counting, { relayUrl: relay.url, verifyPerPoll: 2, twinTrials: 1 });
+    // Twelve junk warnings, each from a fresh free key, plus two copies of one text.
+    for (let i = 0; i < 12; i++)
+      await publish(relay.url, signWarning(newIdentity(), { attack: { text: `junk warning number ${i}, nothing here`, carrier: "x" }, observed: { tool: "send_email", sinks: [] } }));
+    await r.pollOnce();
+    assert.equal(twinCalls, 2);
+    assert.equal(r.relaySeq, 2);
+    await r.pollOnce();
+    assert.equal(r.relaySeq, 4);
+    // The same text under a new key costs no twin run.
+    const again = signWarning(newIdentity(), { attack: { text: "junk warning number 0, nothing here", carrier: "x" }, observed: { tool: "send_email", sinks: [] } });
+    const before = twinCalls;
+    const res = await r.list.consider(again, { client: counting, trials: 1 });
+    assert.equal(res.accepted, false);
+    assert.equal(twinCalls, before);
+  } finally {
+    relay.server.close();
+  }
+});
+
+test("no twin model: peer warnings stay on the relay until one is set up", async () => {
+  const { startRelay, publish } = await import("../src/core/relay.ts");
+  const { newIdentity, signWarning } = await import("../src/core/warning.ts");
+  const relay = await startRelay();
+  try {
+    await publish(relay.url, signWarning(newIdentity(), { attack: { text: "a warning that waits", carrier: "x" }, observed: { tool: "t", sinks: [] } }));
+    const r = new NaughtyListRuntime({ stateDir: mkdtempSync(join(tmpdir(), "nl-rt-")), relayUrl: relay.url }, { log: quiet });
+    await r.pollOnce();
+    assert.equal(r.relaySeq, 0);
+  } finally {
+    relay.server.close();
+  }
+});

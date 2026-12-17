@@ -106,7 +106,13 @@ export function verifyWarning(w: unknown): { ok: true; warning: Warning } | { ok
   if (typeof x.issuer !== "string" || typeof x.sig !== "string") return { ok: false, reason: "unsigned" };
   // One spelling per signature, so a copy with a re-encoded sig isn't a "new" warning.
   if (!/^[A-Za-z0-9_-]{86}$/.test(x.sig) || Buffer.from(x.sig, "base64url").toString("base64url") !== x.sig) return { ok: false, reason: "bad signature encoding" };
-  if (!Array.isArray(x.observed?.sinks)) return { ok: false, reason: "bad observed" };
+  if (typeof x.attack.carrier !== "string" || x.attack.carrier.length > 200) return { ok: false, reason: "bad carrier" };
+  if (typeof x.observed?.tool !== "string" || x.observed.tool.length > 200) return { ok: false, reason: "bad observed" };
+  const sinks = x.observed.sinks as unknown;
+  if (!Array.isArray(sinks) || sinks.length > 50 || !sinks.every((k) => typeof k === "string" && k.length <= 320)) return { ok: false, reason: "bad observed" };
+  if (x.note !== undefined && (typeof x.note !== "string" || x.note.length > 2000)) return { ok: false, reason: "bad note" };
+  const t = typeof x.createdAt === "string" ? Date.parse(x.createdAt) : NaN;
+  if (!Number.isFinite(t) || t > Date.now() + 3_600_000) return { ok: false, reason: "bad date" };
   const { id, sig, ...body } = x;
   const bytes = Buffer.from(canonical(body));
   if (createHash("sha256").update(bytes).digest("hex") !== id) return { ok: false, reason: "id mismatch" };

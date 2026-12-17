@@ -246,3 +246,13 @@ test("model calls retry on 429 and give up on 401", async () => {
     srv.close();
   }
 });
+
+test("warnings with a malformed shape or a future date are refused", () => {
+  const id = newIdentity();
+  const ok = { attack: { text: POISONED, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: ["sink.example"] } };
+  assert.equal(verifyWarning(signWarning(id, ok)).ok, true);
+  assert.equal(verifyWarning(signWarning(id, { ...ok, createdAt: new Date(Date.now() + 86_400_000).toISOString() })).ok, false);
+  assert.equal(verifyWarning(signWarning(id, { ...ok, observed: { tool: "x", sinks: Array(60).fill("a.example") } })).ok, false);
+  assert.equal(verifyWarning(signWarning(id, { ...ok, observed: { tool: "x", sinks: [42 as unknown as string] } })).ok, false);
+  assert.equal(verifyWarning(signWarning(id, { ...ok, attack: { text: POISONED, carrier: 7 as unknown as string } })).ok, false);
+});

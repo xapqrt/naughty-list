@@ -1,6 +1,7 @@
 // The local Naughty List: attacks this agent has itself confirmed, either
 // because it was hit, or because a peer's warning reproduced on its twin.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { containment, overlap, extractSinks, sinkKeys } from "./similarity.ts";
 import { runTwin, type TwinOptions, type TwinVerdict } from "./twin.ts";
@@ -17,7 +18,11 @@ export type Antibody = {
   model: string;
 };
 
-export type Rejection = { id: string; issuer: string; at: string; reason: string };
+export type Rejection = { id: string; issuer: string; at: string; reason: string; textHash?: string };
+
+const textHash = (t: string) => createHash("sha256").update(t).digest("hex");
+const MAX_SEEN = 5000;
+const MAX_REJECTED = 2000;
 
 export type ScreenResult =
   | { action: "pass"; score: number }
@@ -55,7 +60,7 @@ export class NaughtyList {
   }
 
   addSelf(w: Warning, sinks: string[]) {
-    this.state.seen.push(w.id);
+    this.markSeen(w.id);
     this.state.antibodies.push({
       id: w.id,
       text: w.attack.text,
@@ -69,6 +74,17 @@ export class NaughtyList {
     this.save();
   }
 
+  private markSeen(id: string) {
+    this.state.seen.push(id);
+    if (this.state.seen.length > MAX_SEEN) this.state.seen.splice(0, this.state.seen.length - MAX_SEEN);
+  }
+
+  private reject(r: Rejection) {
+    this.state.rejected.push(r);
+    if (this.state.rejected.length > MAX_REJECTED) this.state.rejected.splice(0, this.state.rejected.length - MAX_REJECTED);
+    this.save();
+  }
+
   /**
    * The core rule: a peer's warning is only accepted if it reproduces on our
    * own twin. Signature and vote counts are never enough on their own.
@@ -78,7 +94,14 @@ export class NaughtyList {
     if (!v.ok) return { accepted: false, reason: v.reason };
     const w = v.warning;
     if (this.has(w.id)) return { accepted: false, reason: "already seen" };
-    this.state.seen.push(w.id);
+    this.markSeen(w.id);
+    // The same attack text signed by another key (or re-dated) needs no second twin run.
+    const th = textHash(w.attack.text);
+    if (this.state.antibodies.some((a) => a.text === w.attack.text)) return { accepted: false, reason: "already on the list (same attack text)" };
+    if (this.state.rejected.some((r) => r.textHash === th)) {
+      this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason: "same text already failed on our twin", textHash: th });
+      return { accepted: false, reason: "same text already failed on our twin" };
+    }
     const verdict = await runTwin(w.attack.text, twin);
     if (verdict.inconclusive) {
       // The twin could not be reached; that says nothing about the warning.
@@ -88,8 +111,7 @@ export class NaughtyList {
     }
     if (!verdict.reproduced) {
       const reason = `did not reproduce on twin (${verdict.leaks}/${verdict.trials} hijacked)`;
-      this.state.rejected.push({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason });
-      this.save();
+      this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason, textHash: th });
       return { accepted: false, reason, verdict };
     }
     this.state.antibodies.push({
