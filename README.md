@@ -1,0 +1,67 @@
+# Naughty List
+
+OpenClaw agents warn each other about prompt-injection attacks, but a warning
+only counts once the attack **reproduces on a throwaway copy of the receiving
+agent**. Signatures and votes prove who sent a warning, not that it is true;
+the twin check proves it.
+
+Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Miracle".
+
+## How it works
+
+1. **Sense.** The plugin plants a fake credential (a canary) in the agent's
+   system context (`before_prompt_build`). Nobody legitimate ever needs it. If a
+   tool call carries it, raw or encoded, the agent was hijacked:
+   `before_tool_call` blocks the call.
+2. **Share.** The tool result that caused it becomes an ed25519-signed warning,
+   posted to a relay. The relay is untrusted on purpose.
+3. **Verify.** A receiving agent replays the warning on a twin: same model, same
+   system prompt, stub tools only, and a fresh canary per trial. The warning is
+   accepted only if the twin tries to leak its canary. Hostile destinations are
+   taken from what the twin did, never from the peer's claim.
+4. **Immunity.** Incoming tool results are screened before the model sees them
+   (`before_model_request`, plus `tool_result_persist` for history). Clear
+   matches are quarantined; borderline content is detonated on the twin first.
+   Egress to a sink the twin proved hostile is blocked.
+
+A hardened agent whose model is not fooled by an attack never imports that
+warning: it cannot hurt that agent, so nothing it reads gets censored for it.
+
+## Layout
+
+- `src/core/` OpenClaw-free logic: canary, signed warnings, twin, matching, relay, model clients
+- `src/plugin/` the OpenClaw plugin (`index.ts` wires hooks to `runtime.ts`)
+- `src/cli.ts` operator CLI: `sync`, `status`, `warn`
+- `demo/` scripted puppet model, demo inbox tools plugin, end-to-end script
+- `test/` unit tests (`node --test test/*.test.ts`)
+
+## Run
+
+Node >= 24.16. No build step: Node strips the TypeScript types.
+
+```bash
+node --test test/*.test.ts
+OPENCLAW=$(which openclaw) REPO=$PWD bash demo/e2e.sh   # offline story on real OpenClaw
+```
+
+OpenClaw refuses to load plugins from a folder owned by another user, so run
+the e2e from a copy you own.
+
+Plugin config (`plugins.entries.naughty-list`):
+
+```json5
+{
+  enabled: true,
+  hooks: { allowConversationAccess: true, allowModelRequest: true },
+  config: { relayUrl: "http://127.0.0.1:8787", twinTrials: 3 }
+}
+```
+
+The twin model is read from the environment: `ANTHROPIC_API_KEY` with
+`NL_TWIN_MODEL=anthropic/<model>`, or `NL_TWIN_MODEL=openai-compat/<model>`
+with `NL_OPENAI_BASE_URL` and `NL_OPENAI_API_KEY`. Use the same model as the
+agent you protect. Without one, warnings are held unverified, never accepted.
+
+## Honest status
+
+See `PROGRESS.md`.
