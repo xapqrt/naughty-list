@@ -229,7 +229,7 @@ export class NaughtyListRuntime {
         let replace: string | undefined;
         if (s.action === "quarantine") replace = QUARANTINE_NOTE(s.why, s.antibody);
         else if (s.action === "detonate") {
-          const p = this.pending.get(sha(node)) ?? this.detonate(node, "unknown");
+          const p = this.pending.get(sha(node)) ?? this.detonate(node, "model_request");
           const left = Math.max(0, deadline - Date.now());
           const verdict = await Promise.race([p, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), left))]);
           if (verdict === "quarantine") replace = QUARANTINE_NOTE("hijacked a sandboxed copy of you just now");

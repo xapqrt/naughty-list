@@ -41,6 +41,9 @@ Done
   addresses are left out of text matching.
 - 13/13 unit tests pass; the e2e story passes again on real OpenClaw.
 
+- First demo video cut, recorded from a live e2e run with `demo/record.py`
+  (silent, 1080p, about 75 s; scripted stand-in model, said on screen).
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far
@@ -53,4 +56,4 @@ Not done / not proven yet
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.
 - Relay poller only runs inside a Gateway; `agent exec` runs need `cli.ts sync`.
-- Not yet: Nostr/A2A transport, demo video, write-up.
+- Not yet: Nostr/A2A transport, voice-over, real-model re-record. Write-up drafted in docs/WRITEUP.md.

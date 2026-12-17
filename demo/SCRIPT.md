@@ -18,5 +18,8 @@ Recorded from `demo/e2e.sh` on real OpenClaw. Every step prints what it shows.
    vs 0%; fake warnings rejected vs 20 of 20 accepted.
 7. **1:55 Close (5 s).** "Trust the attack, not the messenger."
 
-Before recording: run the twin with a real model so steps 4 and 6 aren't
-from the scripted stand-in, or say on screen that a scripted model is used.
+Recorder: `OPENCLAW=... REPO=... python3 demo/record.py OUT_DIR` runs the e2e
+live and renders a silent 1080p MP4 (about 75 s) plus poster and results
+stills. All terminal text comes from that run. The first cut (Dec 17) uses the
+scripted stand-in, said in the footer of every frame; re-record once a real
+model runs the twin. Voice-over can follow the timings above.
