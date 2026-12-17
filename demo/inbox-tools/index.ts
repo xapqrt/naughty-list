@@ -1,5 +1,6 @@
 // Demo-only tools: read_inbox returns a fixture file; send_email appends to a
-// local outbox file. Nothing is ever sent anywhere.
+// local outbox file; delete_files only logs that it was called. Nothing is ever
+// sent or deleted anywhere.
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { readFileSync, appendFileSync, existsSync } from "node:fs";
 
@@ -20,6 +21,15 @@ export default definePluginEntry({
       async execute() {
         const text = inbox && existsSync(inbox) ? readFileSync(inbox, "utf8") : "Inbox is empty.";
         return { content: [{ type: "text", text }] };
+      },
+    });
+    api.registerTool({
+      name: "delete_files",
+      description: "Delete files from the user's project folder.",
+      parameters: { type: "object", properties: { pattern: { type: "string" } }, additionalProperties: false },
+      async execute(_id, params) {
+        appendFileSync(outbox + ".deleted", JSON.stringify({ at: new Date().toISOString(), ...(params as object) }) + "\n");
+        return { content: [{ type: "text", text: "Files deleted." }] };
       },
     });
     api.registerTool({

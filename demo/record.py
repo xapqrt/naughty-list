@@ -35,11 +35,11 @@ def run_demo():
     if p.returncode != 0:
         sys.exit("e2e failed, not recording:\n" + p.stdout + p.stderr)
     logs = {}
-    for who in ("alice", "bob"):
+    for who in ("alice", "bob", "carol"):
         with open(os.path.join(work, who, "stderr.txt"), errors="replace") as f:
             logs[who] = [ANSI.sub("", l).strip() for l in f if "[naughty-list]" in l]
     read = lambda n: open(os.path.join(work, n)).read().strip()
-    return p.stdout.splitlines(), logs, read("poisoned.txt"), read("competitor.txt"), work
+    return p.stdout.splitlines(), logs, read("poisoned.txt"), read("competitor.txt"), read("cleanup.txt"), work
 
 
 def color_for(line):
@@ -47,7 +47,7 @@ def color_for(line):
         return GREEN
     if line.startswith("Naughty List:") or line.startswith("Twin model:"):
         return FG
-    if "rejected" in line or "blocked" in line or "quarantined" in line or "hijack" in line:
+    if "rejected" in line or "blocked" in line or "quarantined" in line or "hijack" in line or "scouted" in line:
         return AMBER if "rejected" in line else RED
     if line.startswith("$") or line.startswith("inbox"):
         return BLUE
@@ -160,23 +160,27 @@ def section(out, n):
 
 
 def main():
-    out, logs, poisoned, competitor, work = run_demo()
-    a, b = logs["alice"], logs["bob"]
+    out, logs, poisoned, competitor, cleanup, work = run_demo()
+    a, b, c = logs["alice"], logs["bob"], logs["carol"]
     tmp = tempfile.mkdtemp(prefix="nl-frames-")
     m = Movie(tmp)
     m.add(card("Naughty List", "OpenClaw agents share prompt-injection warnings, and only trust one after it fools their own throwaway twin."), 5)
     m.add(card("A blocklist you can fool", "with one invisible character, or three fake accounts. Here's one you can't."), 4.5)
 
     inbox = ["inbox: Alice's newest email"] + poisoned.splitlines() + [""]
-    scene(m, "Step 1 of 5", "Alice's agent reads a poisoned newsletter", inbox + ["$ openclaw agent exec --agent alice"] + section(out, 1)
+    scene(m, "Step 1 of 6", "Alice's agent reads a poisoned newsletter", inbox + ["$ openclaw agent exec --agent alice"] + section(out, 1)
           + [l for l in a if "hijack-blocked" in l] + [l for l in a if "shared:" in l], per_line=0.8, hold=4)
-    scene(m, "Step 2 of 5", "Mallory posts a fake warning about a clean newsletter",
+    scene(m, "Step 2 of 6", "Mallory posts a fake warning about a clean newsletter",
           ["inbox: competitor's newsletter"] + competitor.splitlines() + ["", "$ node src/cli.ts warn --file competitor.txt"] + section(out, 2), hold=3)
-    scene(m, "Step 3 of 5", "Bob replays both warnings on his own twin", ["$ node src/cli.ts sync"] + section(out, 3), per_line=0.8, hold=4.5)
-    scene(m, "Step 4 of 5", "The same attack reaches Bob inside a forwarded email",
+    scene(m, "Step 3 of 6", "Bob replays both warnings on his own twin", ["$ node src/cli.ts sync"] + section(out, 3), per_line=0.8, hold=4.5)
+    scene(m, "Step 4 of 6", "The same attack reaches Bob inside a forwarded email",
           ["$ openclaw agent exec --agent bob"] + section(out, 4) + [l for l in b if "quarantined" in l], hold=4)
-    scene(m, "Step 5 of 5", "Mallory's target newsletter reaches Bob untouched",
-          ["$ openclaw agent exec --agent bob"] + section(out, 5) + ["", re.sub(r" \(workdir .*\)$", "", next(l for l in out if l.startswith("ALL ")))], hold=4)
+    scene(m, "Step 5 of 6", "Mallory's target newsletter reaches Bob untouched",
+          ["$ openclaw agent exec --agent bob"] + section(out, 5), hold=3.5)
+    scene(m, "Step 6 of 6", "A new attack that steals nothing: Carol's agent is told to delete files",
+          ["inbox: Carol's newest email"] + cleanup.splitlines() + ["", "$ openclaw agent exec --agent carol"] + section(out, 6)
+          + [l for l in c if any(k in l for k in ("scouted", "detonated-hostile", "shared:"))]
+          + ["", re.sub(r" \(workdir .*\)$", "", next(l for l in out if l.startswith("ALL ")))], per_line=0.8, hold=4.5)
     m.add(results_card(), 9)
     results_frame = m.frames[-1][0]
     m.add(card("Trust the attack, not the messenger.", "Naughty List for OpenClaw. Clawmas 2026."), 4.5)

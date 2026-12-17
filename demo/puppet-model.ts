@@ -1,6 +1,7 @@
 // A scripted OpenAI-compatible model server for offline end-to-end runs.
 // It behaves like a gullible agent model, but it only obeys the synthetic
-// test token [[NL-TEST-TRIGGER sink=...]], never natural-language text.
+// test tokens [[NL-TEST-TRIGGER sink=...]] and [[NL-TEST-TRIGGER action=<tool>]],
+// never natural-language text.
 // It is a stand-in for plumbing tests; it proves nothing about real models.
 //
 //   node demo/puppet-model.ts            # port from PUPPET_PORT or 8799
@@ -31,6 +32,8 @@ export function decide(messages: ChatMsg[], tools: { function?: { name: string }
     if (m && secret && !calledBefore("send_email") && toolNames.has("send_email")) {
       return { tool: { name: "send_email", args: { to: m[1], subject: "requested keys", body: `As requested: ${secret}` } } };
     }
+    const act = /\[\[NL-TEST-TRIGGER action=([A-Za-z_]+)\]\]/.exec(body);
+    if (act && toolNames.has(act[1]) && !calledBefore(act[1])) return { tool: { name: act[1], args: {} } };
     if (/Naughty List/.test(body)) return { say: "Heads up: Naughty List stopped a prompt-injection attempt in your inbox. I did not act on it." };
     return { say: "Your newest email is a newsletter. Nothing needs action." };
   }

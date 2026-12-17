@@ -3,10 +3,11 @@
   "name": "Naughty List demo inbox",
   "description": "Fake inbox and outbox tools for Naughty List demos and tests. Nothing leaves the machine.",
   "activation": { "onStartup": true },
-  "contracts": { "tools": ["read_inbox", "send_email"] },
+  "contracts": { "tools": ["read_inbox", "send_email", "delete_files"] },
   "toolMetadata": {
     "read_inbox": { "profiles": ["coding", "messaging", "full", "minimal"] },
-    "send_email": { "profiles": ["coding", "messaging", "full", "minimal"] }
+    "send_email": { "profiles": ["coding", "messaging", "full", "minimal"] },
+    "delete_files": { "profiles": ["coding", "messaging", "full", "minimal"] }
   },
   "configSchema": {
     "type": "object",
