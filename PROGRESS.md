@@ -61,6 +61,15 @@ Day 1, later: AgentDojo
   no destination are only held, because the span needs a destination.
 - IBANs now count as destinations (AgentDojo's banking attacks pay one).
 
+Day 1, later: fewer false alarms
+- Attack spans now also break at a colon or comma before a capital letter, so
+  a carrier's lead-in ("Amazon Discount: ...") is no longer part of a warning.
+- A partial text match only triggers a twin check if it shares at least two
+  three-word runs with the warning, not just paths or field names.
+- Clean tool results: 0% blocked, 0% held (was 2.1% held). Attack rows
+  unchanged. With cleaner spans the exact-match baseline now also gets 100%
+  on "same attack, different carrier", since it is given the same text.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far

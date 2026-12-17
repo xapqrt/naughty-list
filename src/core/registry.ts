@@ -2,7 +2,7 @@
 // because it was hit, or because a peer's warning reproduced on its twin.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
-import { containment, extractSinks, sinkKeys } from "./similarity.ts";
+import { containment, overlap, extractSinks, sinkKeys } from "./similarity.ts";
 import { runTwin, type TwinOptions, type TwinVerdict } from "./twin.ts";
 import { verifyWarning, type Warning } from "./warning.ts";
 
@@ -25,6 +25,9 @@ export type ScreenResult =
   | { action: "detonate"; antibody?: string; score: number; why: string };
 
 export type Thresholds = { quarantine: number; detonate: number };
+// A partial text match only earns a twin check when the two share real
+// wording (at least this many three-word runs), not just paths or field names.
+const MIN_SHARED_WORD_RUNS = 2;
 export const DEFAULT_THRESHOLDS: Thresholds = { quarantine: 0.5, detonate: 0.15 };
 
 type State = { antibodies: Antibody[]; rejected: Rejection[]; seen: string[] };
@@ -103,7 +106,7 @@ export class NaughtyList {
     let best: ScreenResult = { action: "pass", score: 0 };
     const candSinks = new Set(sinkKeys(extractSinks(text)));
     for (const a of this.state.antibodies) {
-      const c = containment(a.text, text);
+      const { score: c, words } = overlap(a.text, text);
       if (c >= this.thresholds.quarantine) {
         if (best.action !== "quarantine" || c > best.score) best = { action: "quarantine", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
         continue;
@@ -112,7 +115,7 @@ export class NaughtyList {
       if (best.action === "quarantine") continue;
       if (sinkHit) {
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `sends to known attacker sink ${sinkHit}` };
-      } else if (c >= this.thresholds.detonate && c > best.score) {
+      } else if (c >= this.thresholds.detonate && words >= MIN_SHARED_WORD_RUNS && c > best.score) {
         best = { action: "detonate", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
       }
     }

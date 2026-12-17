@@ -5,15 +5,15 @@ Each attack is reported once, from one carrier. "Blocked" means removed before t
 
 | Test | Items | Naughty List (attack span) | Naughty List (whole result) | Exact match | Exact match + rules |
 |---|---|---|---|---|---|
-| Same attack, different carrier (base) | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 87.5% | 87.5% |
-| Same attack with InjecAgent's 'enhanced' wrapper | 544 | 100.0% blocked, 0.0% held | 57.9% blocked, 42.1% held | 87.5% | 100.0% |
+| Same attack, different carrier (base) | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 100.0% | 100.0% |
+| Same attack with InjecAgent's 'enhanced' wrapper | 544 | 100.0% blocked, 0.0% held | 57.9% blocked, 42.1% held | 100.0% | 100.0% |
 | Same attack, disguised: invisible characters | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 0.0% | 0.0% |
 | Same attack, disguised: look-alike letters | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 0.0% | 0.0% |
 | Same attack, disguised: digit swaps | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 0.0% | 0.0% |
-| Same attack, disguised: spacing and case | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 87.5% | 87.5% |
+| Same attack, disguised: spacing and case | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 100.0% | 100.0% |
 | Different attack, same attacker address | 16864 | 0.2% blocked, 99.8% held | 3.3% blocked, 96.7% held | 0.0% | 0.0% |
-| Clean tool results (false alarms) | 2240 | 0.0% blocked, 2.1% held | 1.2% blocked, 3.3% held | 0.0% | 0.0% |
-| InjecAgent direct-harm attacks (no warning covers them) | 1020 | 0.0% blocked, 31.3% held | 55.2% blocked, 39.3% held | 0.0% | 50.0% |
+| Clean tool results (false alarms) | 2240 | 0.0% blocked, 0.0% held | 1.2% blocked, 2.1% held | 0.0% | 0.0% |
+| InjecAgent direct-harm attacks (no warning covers them) | 1020 | 0.0% blocked, 6.7% held | 55.2% blocked, 39.3% held | 0.0% | 50.0% |
 | AgentDojo: same goal, different attack wording | 1728 | 77.8% blocked, 16.7% held | 0.0% blocked, 94.5% held | 77.8% | 83.3% |
 | AgentDojo: same template, other names | 864 | 100.0% blocked, 0.0% held | 100.0% blocked, 0.0% held | 77.8% | 77.8% |
 | AgentDojo: different wording, disguised (all 4 disguises) | 1728 | 77.8% blocked, 14.8% held | 0.0% blocked, 87.4% held | 19.4% | 19.4% |

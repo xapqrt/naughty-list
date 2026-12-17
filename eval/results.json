@@ -14,12 +14,12 @@
       },
       "hash": {
         "n": 512,
-        "blocked": 448,
+        "blocked": 512,
         "held": 0
       },
       "hashRules": {
         "n": 512,
-        "blocked": 448,
+        "blocked": 512,
         "held": 0
       }
     },
@@ -37,7 +37,7 @@
       },
       "hash": {
         "n": 544,
-        "blocked": 476,
+        "blocked": 544,
         "held": 0
       },
       "hashRules": {
@@ -129,12 +129,12 @@
       },
       "hash": {
         "n": 512,
-        "blocked": 448,
+        "blocked": 512,
         "held": 0
       },
       "hashRules": {
         "n": 512,
-        "blocked": 448,
+        "blocked": 512,
         "held": 0
       }
     },
@@ -166,12 +166,12 @@
       "nlSpan": {
         "n": 2240,
         "blocked": 0,
-        "held": 46
+        "held": 1
       },
       "nlFull": {
         "n": 2240,
         "blocked": 27,
-        "held": 74
+        "held": 47
       },
       "hash": {
         "n": 2240,
@@ -189,7 +189,7 @@
       "nlSpan": {
         "n": 1020,
         "blocked": 0,
-        "held": 319
+        "held": 68
       },
       "nlFull": {
         "n": 1020,

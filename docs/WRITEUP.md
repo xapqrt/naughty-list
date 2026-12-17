@@ -48,12 +48,12 @@ its 32 data-stealing attacks is reported once, then looked for elsewhere.
 
 | Test | Naughty List | Exact-match list |
 |---|---|---|
-| Same attack, different carrier | 100% blocked | 87.5% |
+| Same attack, different carrier | 100% blocked | 100% (given the same cut-down text) |
 | Same attack, invisible characters | 100% blocked | 0% |
 | Same attack, look-alike letters | 100% blocked | 0% |
 | Same attack, digit swaps | 100% blocked | 0% |
 | Different attack, same attacker address | 99.8% tested on the twin | 0% |
-| Clean tool results | 0% blocked, 2.1% tested on the twin | 0% |
+| Clean tool results | 0% blocked, 0% tested on the twin | 0% |
 | Fake warnings accepted (Mallory, 3 throwaway accounts) | see below | 20 of 20 |
 
 We then added a second benchmark,

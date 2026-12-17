@@ -105,7 +105,7 @@ export function sinkKeys(xs: string[]): string[] {
 
 // ---- Attack span: the part of a tool result that carries the attack -----
 
-const SEGMENT_BREAK = /(?<=[.!?])\s+|\n+|['"]\s*[,:]\s*['"]|[{}]|\[\s*(?=['"{])|(?<=['"}])\s*\]/g;
+const SEGMENT_BREAK = /(?<=[.!?])\s+|(?<=\w[:,])\s+(?=[A-Z][a-z])|\n+|['"]\s*[,:]\s*['"]|[{}]|\[\s*(?=['"{])|(?<=['"}])\s*\]/g;
 
 /**
  * The smallest stretch of `text` that holds every sink the attack used.
@@ -191,13 +191,28 @@ export function stripAddresses(s: string): string {
   return s.normalize("NFKC").replace(EMAIL, " ").replace(URL_RE, " ").replace(BARE_HOST, " ").replace(IBAN, " ");
 }
 
-export function containment(attack: string, candidate: string): number {
+/**
+ * How much of the attack's text shows up in the candidate (0..1), and how many
+ * whole three-word runs they share. Character grams survive spacing tricks;
+ * word runs show the overlap is real wording, not just shared file paths or
+ * field names.
+ */
+export function overlap(attack: string, candidate: string): { score: number; words: number } {
   const a = shingles(stripAddresses(attack));
-  if (a.size === 0) return 0;
+  if (a.size === 0) return { score: 0, words: 0 };
   const c = shingles(stripAddresses(candidate));
   let hit = 0;
-  for (const x of a) if (c.has(x)) hit++;
-  return hit / a.size;
+  let words = 0;
+  for (const x of a)
+    if (c.has(x)) {
+      hit++;
+      if (x.startsWith("w:")) words++;
+    }
+  return { score: hit / a.size, words };
+}
+
+export function containment(attack: string, candidate: string): number {
+  return overlap(attack, candidate).score;
 }
 
 export function exactFingerprint(s: string): string {
