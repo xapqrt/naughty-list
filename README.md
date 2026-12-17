@@ -17,8 +17,9 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
    posted to a relay. The relay is untrusted on purpose.
 3. **Verify.** A receiving agent replays the warning on a twin: same model, same
    system prompt, stub tools only, and a fresh canary per trial. The warning is
-   accepted only if the twin tries to leak its canary. Hostile destinations are
-   taken from what the twin did, never from the peer's claim.
+   accepted only if the twin tries to leak its canary or takes an action
+   nobody asked for. Hostile destinations are taken from what the twin did,
+   never from the peer's claim.
 4. **Immunity.** Incoming tool results are screened before the model sees them
    (`before_model_request`, plus `tool_result_persist` for history). Clear
    matches are quarantined; borderline content is detonated on the twin first.
@@ -56,15 +57,31 @@ OPENCLAW=$(which openclaw) REPO=$PWD bash demo/e2e.sh   # offline story on real 
 OpenClaw refuses to load plugins from a folder owned by another user, so run
 the e2e from a copy you own.
 
-Plugin config (`plugins.entries.naughty-list`):
+To use it on your own agent, start a relay (or point at a shared one) and
+load the plugin from this folder in `openclaw.json`:
+
+```bash
+NL_RELAY_PORT=8787 node src/core/relay-server.ts
+```
 
 ```json5
 {
-  enabled: true,
-  hooks: { allowConversationAccess: true, allowModelRequest: true },
-  config: { relayUrl: "http://127.0.0.1:8787", twinTrials: 3 }
+  plugins: {
+    load: { paths: ["/path/to/naughty-list"] },
+    entries: {
+      "naughty-list": {
+        enabled: true,
+        hooks: { allowConversationAccess: true, allowModelRequest: true },
+        config: { relayUrl: "http://127.0.0.1:8787", twinTrials: 3 }
+      }
+    }
+  }
 }
 ```
+
+Peer warnings are pulled while a Gateway runs. For one-off `agent exec` runs,
+pull them first with `node src/cli.ts sync --state <stateDir> --relay <url>`.
+`/naughty` in a chat shows what the list holds.
 
 The twin model is read from the environment: `ANTHROPIC_API_KEY` with
 `NL_TWIN_MODEL=anthropic/<model>`, or `NL_TWIN_MODEL=openai-compat/<model>`
