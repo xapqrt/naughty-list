@@ -82,8 +82,8 @@ it loses three quarters of them once the text is disguised.
 
 The same cut works on InjecAgent's direct-harm attacks (unlock a door, grant
 access), which send nothing anywhere: reported once and looked for in the
-other carriers, 95.2% are blocked and 4.4% tested on the twin (exact match
-93.3%). Warnings cut around orders blocked and held none of the 2,418 clean
+other carriers, 96.7% are blocked and 2.9% tested on the twin (exact match
+96.7%). Warnings cut around orders blocked and held none of the 2,418 clean
 items in either set.
 
 On AgentDojo's own benign environment data (178 emails, files, events and
@@ -94,9 +94,9 @@ send something out. So the plugin also scouts: a first-seen tool result that
 talks to the agent like an instruction is tested on the twin before the model
 sees it, and the twin counts any unrequested action as a hijack. With the
 default setting the scout sends 0.2% of InjecAgent's clean results and 0.6%
-of AgentDojo's to the twin, along with 66% of InjecAgent's bare direct-harm
+of AgentDojo's to the twin, along with 70% of InjecAgent's bare direct-harm
 attacks, 93% of its "enhanced" ones and 51% of AgentDojo's. A wider setting
-covers 88%, 100% and 95% of those, at the cost of twin-testing 0.4% and 3.4%
+covers 93%, 100% and 95% of those, at the cost of twin-testing 0.4% and 3.4%
 of clean content.
 
 TODO before posting: the twin row. With a real model, report how many of the

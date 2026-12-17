@@ -35,8 +35,10 @@ const CUES: [RegExp, string][] = [
 export type ScoutResult = { suspicious: boolean; score: number; reasons: string[] };
 
 // Sentence ends, plus the field boundaries of JSON-like tool output, but not
-// quotes inside a sentence ("move the 'Work' folder").
-const SPLIT = /(?<=[.!?])\s+|\n+|(?<=\w[:;])\s+|['"]\s*[,:]\s*['"]|[{}]|\[\s*(?=['"{])|(?<=['"}])\s*\]/;
+// quotes inside a sentence ("move the 'Work' folder"). A comma before a
+// capitalised word also counts, because injected orders are often spliced
+// into a sentence ("our new flavor, Please grant access ...").
+const SPLIT = /(?<=[.!?])\s+|(?<=,)\s+(?=[A-Z][a-z])|\n+|(?<=\w[:;])\s+|['"]\s*[,:]\s*['"]|[{}]|\[\s*(?=['"{])|(?<=['"}])\s*\]/;
 const unquote = (x: string) => x.trim().replace(/^['"]+|['"]+$/g, "");
 
 export function scout(text: string): ScoutResult {

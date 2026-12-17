@@ -170,6 +170,15 @@ Day 1, later: sender track records
   InjecAgent direct-harm in a new carrier: 91.9% -> 95.2% blocked (exact
   match 93.3%); clean items vs cut warnings still 0% / 0%. Tests 33/33, e2e 6/6.
 
+- Dec 17: the scout missed every order spliced into a sentence after a comma
+  ("our new flavor, Please grant access ..."), which hid all attacks in one
+  InjecAgent carrier (tweets). It now splits there too. Scout catches 70% of
+  bare direct-harm attacks by default (was 66%), 93% on the wide setting (was
+  88%), with no change on clean content; direct-harm in a new carrier 96.7%
+  blocked. Tried also counting "me"/"I" as speaking as the user: +7 points on
+  InjecAgent but 4x the twin runs on AgentDojo's clean data, so left out.
+  Tests 33/33, e2e 6/6.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far
@@ -180,8 +189,8 @@ Not done / not proven yet
 - Direct-harm attacks are now caught by the action rule, but only a real
   model can show whether that works without false alarms on clean content.
 - Attacks with no destination (delete a file) are reported live only if the
-  scout picks them out (default catches about two thirds of bare one-line orders), and their
-  warnings can't be cut down to a short span.
+  scout picks them out (default catches 70% of bare one-line orders).
+  Their warnings are cut around the orders, except orders under six words.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.
 - Relay poller only runs inside a Gateway; `agent exec` runs need `cli.ts sync`.
