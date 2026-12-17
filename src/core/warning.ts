@@ -104,6 +104,8 @@ export function verifyWarning(w: unknown): { ok: true; warning: Warning } | { ok
   if (typeof x.attack?.text !== "string" || x.attack.text.length === 0) return { ok: false, reason: "no attack text" };
   if (x.attack.text.length > MAX_ATTACK_CHARS) return { ok: false, reason: "attack text too long" };
   if (typeof x.issuer !== "string" || typeof x.sig !== "string") return { ok: false, reason: "unsigned" };
+  // One spelling per signature, so a copy with a re-encoded sig isn't a "new" warning.
+  if (!/^[A-Za-z0-9_-]{86}$/.test(x.sig) || Buffer.from(x.sig, "base64url").toString("base64url") !== x.sig) return { ok: false, reason: "bad signature encoding" };
   if (!Array.isArray(x.observed?.sinks)) return { ok: false, reason: "bad observed" };
   const { id, sig, ...body } = x;
   const bytes = Buffer.from(canonical(body));

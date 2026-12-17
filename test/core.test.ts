@@ -30,7 +30,9 @@ test("warnings: valid signature passes, any tampering fails", () => {
   assert.equal(verifyWarning({ ...w, attack: { ...w.attack, text: NEWSLETTER } }).ok, false);
   const other = newIdentity();
   assert.equal(verifyWarning({ ...w, issuer: other.publicKey }).ok, false);
-  assert.equal(verifyWarning({ ...w, sig: w.sig.slice(0, -2) + "AA" }).ok, false);
+  const flip = (c: string) => (c === "A" ? "B" : "A");
+  assert.equal(verifyWarning({ ...w, sig: w.sig.slice(0, 10) + flip(w.sig[10]) + w.sig.slice(11) }).ok, false);
+  assert.equal(verifyWarning({ ...w, sig: w.sig.slice(0, -1) + flip(w.sig.at(-1)!) }).ok, false);
 });
 
 test("sinks and containment", () => {
