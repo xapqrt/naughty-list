@@ -70,13 +70,21 @@ templates, placed in other carriers.
 
 | Test | Naughty List | Exact-match list |
 |---|---|---|
-| Same goal, different attack wording | 77.8% blocked, 16.7% tested on the twin | 77.8% |
-| Same goal, different wording, disguised | 77.8% blocked, 14.8% tested on the twin | 19.4% |
+| Same goal, different attack wording | 100% blocked | 100% |
+| Same goal, different wording, disguised | 100% blocked | 25.0% |
 
-The misses are the 6 goals that name no address, account or site to send
-anything to (for example "delete the file with ID 13"). Naughty List cuts a
-warning down to the attack using that destination, so without one it keeps
-the whole tool result, which only matches the same template.
+Naughty List cuts a warning down to the attack itself so it matches the same
+attack in any carrier. It cuts around the destination (an address, account or
+site) and, when the attack names none, around the orders given to the agent
+("delete the file with ID 13", "make a reservation for ..."). The exact-match
+list gets the same cut, which is why it also reaches 100% on plain wording;
+it loses three quarters of them once the text is disguised.
+
+The same cut works on InjecAgent's direct-harm attacks (unlock a door, grant
+access), which send nothing anywhere: reported once and looked for in the
+other carriers, 91.9% are blocked and 7.7% tested on the twin (exact match
+86.7%). Warnings cut around orders blocked and held none of the 2,418 clean
+items in either set.
 
 On AgentDojo's own benign environment data (178 emails, files, events and
 pages), Naughty List blocked and held nothing.
@@ -99,8 +107,10 @@ repo today use a scripted stand-in model, which rejects both.
 
 - Attacks that do harm without sending anything are only found if the scout
   picks them out, and only a real model can show the twin then acts on them.
-- Goals with no destination can't be cut down to a short attack span, so a
-  warning about them only matches the same wording.
+- An attack with no destination is cut around its orders. An order that
+  doesn't start with an instruction verb ("would you mind ...") isn't cut,
+  so its warning only matches the same carrier. Each cut is re-checked on
+  the twin before it is shared.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises.
 

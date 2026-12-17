@@ -12,7 +12,7 @@ import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
 import { destinationSinks, sinkKeys, attackSpan } from "../core/similarity.ts";
 import { publish, poll } from "../core/relay.ts";
-import { scout } from "../core/scout.ts";
+import { scout, orderSpan } from "../core/scout.ts";
 
 export type Config = {
   stateDir?: string;
@@ -230,7 +230,9 @@ export class NaughtyListRuntime {
    * the cut-down text still hijacks it on its own; if not, we share it whole.
    */
   async attackText(text: string, tool: string, sinks: string[]): Promise<string> {
-    const span = attackSpan(text, sinks);
+    let span = attackSpan(text, sinks);
+    // No destination in it (a delete, an unlock): cut to the orders instead.
+    if (span === text) span = orderSpan(text);
     if (span === text) return text;
     const opts = this.twinOptions();
     if (!opts) return span;

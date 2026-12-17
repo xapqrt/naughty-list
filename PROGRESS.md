@@ -157,6 +157,14 @@ Day 1, later: sender track records
   fool our model is ignored from then on.
 - 32/32 tests (1 new), e2e 6/6.
 
+- Dec 17: attacks that send nothing anywhere are now cut down to their orders
+  (first to last instruction to the agent), so a warning matches the same
+  attack in a new carrier. A few common verbs (say, make, get, book) count
+  as orders for cutting only, not for the scout. AgentDojo different wording
+  went from 77.8% to 100% blocked (disguised too); InjecAgent direct-harm in
+  a new carrier is 91.9% blocked, 7.7% tested. Cut warnings blocked and held
+  none of 2,418 clean items. Tests 33/33, e2e 6/6.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far

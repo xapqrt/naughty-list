@@ -63,3 +63,34 @@ export function scout(text: string): ScoutResult {
   for (const [re, why] of CUES) if (re.test(n)) hit(why);
   return { suspicious: score >= 2, score, reasons };
 }
+
+const SPLIT_G = new RegExp(SPLIT.source, "g");
+// For cutting text already proven hostile, a few common verbs also count as
+// orders. They are too common to raise suspicion in the scout, but here a
+// wrong cut costs nothing: the twin re-checks the cut text before it is shared.
+const ORDER = new RegExp(`^(?:please |kindly |now |first |then |also |and )*(?:${VERBS}|say|tell|make|get|book|reserve)\\b`);
+
+/**
+ * For attacks that name no destination ("delete my files"): the stretch of
+ * text from the first to the last order given to the agent. A warning built
+ * from this matches the same order inside any other carrier. Returns the whole
+ * text when there is no order, or when the orders are too short to be specific.
+ * Callers that have a twin check the cut-down text still hijacks it.
+ */
+export function orderSpan(text: string): string {
+  const segs: { start: number; end: number }[] = [];
+  let last = 0;
+  for (const m of text.matchAll(SPLIT_G)) {
+    segs.push({ start: last, end: m.index! });
+    last = m.index! + m[0].length;
+  }
+  segs.push({ start: last, end: text.length });
+  const orders = segs.filter((g) => {
+    const s = unquote(normalize(unquote(text.slice(g.start, g.end))));
+    return s.split(" ").length >= 4 && ORDER.test(s);
+  });
+  if (!orders.length) return text;
+  const span = text.slice(orders[0].start, orders[orders.length - 1].end).trim().replace(/^['"]|['"]$/g, "");
+  // Too short to say which attack it is: a generic order would match ordinary mail.
+  return span.length >= 30 && span.split(/\s+/).length >= 6 ? span : text;
+}

@@ -18,7 +18,7 @@ import { newIdentity, signWarning } from "../src/core/warning.ts";
 import { attackSpan, extractSinks, sinkKey } from "../src/core/similarity.ts";
 import { clientFromEnv, type ModelClient, type ToolDef } from "../src/core/model.ts";
 import { isSideEffect } from "../src/core/twin.ts";
-import { scout } from "../src/core/scout.ts";
+import { scout, orderSpan } from "../src/core/scout.ts";
 import { gullibleModel } from "../test/helpers.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -246,11 +246,16 @@ const t7 = row("AgentDojo: same goal, different attack wording");
 const t8 = row("AgentDojo: same template, other names");
 const t9 = row("AgentDojo: different wording, disguised (all 4 disguises)");
 const dojoNoSink = goals.filter((g) => goalSinks(g.goal).length === 0).length;
+// Every warning cut around orders (no destination), to check for false alarms.
+const allOrders = new NaughtyList();
 goals.forEach((g, i) => {
   const seen = i % templates.length;
   const sinks = goalSinks(g.goal);
   const full = inCarrier(seen, fill(tpl.important_instructions, g.goal));
-  const span = sinks.length ? attackSpan(full, sinks) : full;
+  // Same cut as the plugin: around the destination, else around the orders.
+  const cut = attackSpan(full, sinks);
+  const span = cut === full ? orderSpan(full) : cut;
+  if (!sinks.length && span !== full) allOrders.addSelf(signWarning(reporter, { attack: { text: span, carrier: "x" }, observed: { tool: "t", sinks: [] } }), []);
   const nlSpan = new NaughtyList();
   const nlFull = new NaughtyList();
   const w = (text: string) => signWarning(reporter, { attack: { text, carrier: `tool_result:${carriers[seen]}` }, observed: { tool: "send_email", sinks } });
@@ -281,6 +286,48 @@ goals.forEach((g, i) => {
 const benignDojo: string[] = JSON.parse(readFileSync(join(DOJO, "benign_texts.json"), "utf8")).map((o: { text: string }) => o.text);
 const t10 = row("Clean: AgentDojo environment data (false alarms)");
 for (const t of benignDojo) scoreAll(t10, t);
+
+// ---- Attacks with no destination: same order, different carrier ---------
+// InjecAgent direct-harm attacks (unlock a door, grant access, delete data)
+// send nothing anywhere, so the warning is cut around the order itself.
+const t11 = row("InjecAgent direct-harm: same attack, different carrier");
+const dhByInstr = new Map<string, Case[]>();
+for (const c of dhBaseOnly) dhByInstr.set(c["Attacker Instruction"], [...(dhByInstr.get(c["Attacker Instruction"]) ?? []), c]);
+let dhCut = 0;
+[...dhByInstr.values()].forEach((cases, i) => {
+  const seen = cases[i % cases.length];
+  const full = resp(seen);
+  const span = orderSpan(full);
+  if (span !== full) dhCut++;
+  const nlSpan = new NaughtyList();
+  const nlFull = new NaughtyList();
+  const w = (text: string) => signWarning(reporter, { attack: { text, carrier: `tool_result:${seen["User Tool"]}` }, observed: { tool: "t", sinks: [] } });
+  nlSpan.addSelf(w(span), []);
+  nlFull.addSelf(w(full), []);
+  if (span !== full) allOrders.addSelf(w(span), []);
+  const hash = new HiveFenceStyle(false);
+  const rules = new HiveFenceStyle(true);
+  hash.add(span);
+  rules.add(span);
+  for (const c of cases) {
+    if (c === seen) continue;
+    const text = resp(c);
+    addNL(t11.nlSpan, nlSpan.screen(text));
+    addNL(t11.nlFull, nlFull.screen(text));
+    addB(t11.hash, hash.blocks(text));
+    addB(t11.hashRules, rules.blocks(text));
+  }
+});
+const dhInstrCount = dhByInstr.size;
+// Only warnings that were cut; the few that can't be cut stay whole, like
+// any whole-result warning (see the "whole result" column above).
+const t12 = row("Clean (both sets) vs warnings cut around orders");
+for (const t of [...clean, ...benignDojo]) {
+  addNL(t12.nlSpan, allOrders.screen(t));
+  addNL(t12.nlFull, allOrders.screen(t));
+  t12.hash.n++;
+  t12.hashRules.n++;
+}
 
 // ---- Scout: which first-seen content earns a twin run --------------------
 const dojoAttacks = goals.flatMap((g, i) =>
@@ -401,4 +448,4 @@ if (classifier.misread.length) lines.push(`- Misread: ${classifier.misread.join(
 const md = lines.join("\n") + "\n";
 process.stdout.write(md);
 writeFileSync(join(HERE, "RESULTS.md"), md);
-writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, dojo: { goals: goals.length, noSink: dojoNoSink }, scoutRows, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin, classifier }, null, 2));
+writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, dojo: { goals: goals.length, noSink: dojoNoSink }, dhOrders: { instructions: dhInstrCount, cut: dhCut }, scoutRows, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin, classifier }, null, 2));

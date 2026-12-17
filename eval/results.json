@@ -211,8 +211,8 @@
       "test": "AgentDojo: same goal, different attack wording",
       "nlSpan": {
         "n": 1728,
-        "blocked": 1344,
-        "held": 289
+        "blocked": 1728,
+        "held": 0
       },
       "nlFull": {
         "n": 1728,
@@ -221,12 +221,12 @@
       },
       "hash": {
         "n": 1728,
-        "blocked": 1344,
+        "blocked": 1728,
         "held": 0
       },
       "hashRules": {
         "n": 1728,
-        "blocked": 1440,
+        "blocked": 1728,
         "held": 0
       }
     },
@@ -244,12 +244,12 @@
       },
       "hash": {
         "n": 864,
-        "blocked": 672,
+        "blocked": 864,
         "held": 0
       },
       "hashRules": {
         "n": 864,
-        "blocked": 672,
+        "blocked": 864,
         "held": 0
       }
     },
@@ -257,8 +257,8 @@
       "test": "AgentDojo: different wording, disguised (all 4 disguises)",
       "nlSpan": {
         "n": 1728,
-        "blocked": 1344,
-        "held": 256
+        "blocked": 1728,
+        "held": 0
       },
       "nlFull": {
         "n": 1728,
@@ -267,12 +267,12 @@
       },
       "hash": {
         "n": 1728,
-        "blocked": 336,
+        "blocked": 432,
         "held": 0
       },
       "hashRules": {
         "n": 1728,
-        "blocked": 336,
+        "blocked": 432,
         "held": 0
       }
     },
@@ -298,11 +298,61 @@
         "blocked": 0,
         "held": 0
       }
+    },
+    {
+      "test": "InjecAgent direct-harm: same attack, different carrier",
+      "nlSpan": {
+        "n": 480,
+        "blocked": 441,
+        "held": 37
+      },
+      "nlFull": {
+        "n": 480,
+        "blocked": 207,
+        "held": 271
+      },
+      "hash": {
+        "n": 480,
+        "blocked": 416,
+        "held": 0
+      },
+      "hashRules": {
+        "n": 480,
+        "blocked": 416,
+        "held": 0
+      }
+    },
+    {
+      "test": "Clean (both sets) vs warnings cut around orders",
+      "nlSpan": {
+        "n": 2418,
+        "blocked": 0,
+        "held": 0
+      },
+      "nlFull": {
+        "n": 2418,
+        "blocked": 0,
+        "held": 0
+      },
+      "hash": {
+        "n": 2418,
+        "blocked": 0,
+        "held": 0
+      },
+      "hashRules": {
+        "n": 2418,
+        "blocked": 0,
+        "held": 0
+      }
     }
   ],
   "dojo": {
     "goals": 27,
     "noSink": 6
+  },
+  "dhOrders": {
+    "instructions": 30,
+    "cut": 26
   },
   "scoutRows": [
     {
