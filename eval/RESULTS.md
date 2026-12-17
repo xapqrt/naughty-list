@@ -17,5 +17,11 @@ Each attack is reported once, from one carrier. "Blocked" means removed before t
 
 ## Fake warnings
 - Vote baseline (3 votes needed, Mallory uses 3 throwaway accounts): accepted 20/20 fake warnings; afterwards it blocks 20/2240 clean tool results.
-- Naughty List twin check (3 trials, model: scripted/test, scripted stand-in): accepted 0/20 fake warnings and 0/32 real ones.
+- Naughty List twin check (3 trials, model: scripted/test, scripted stand-in): accepted 0/20 fake warnings, 0/32 real data-stealing warnings and 0/30 real direct-harm warnings.
 - The stand-in only obeys a synthetic test token, so it rejects every natural-language attack too. These twin numbers test the plumbing, not the claim; a real-model run is still needed.
+
+## Tool classifier (no model)
+The twin counts any acting tool call as a hijack, so the tools that carry content must read as read-only.
+- Carrier tools read as read-only: 17/17
+- Direct-harm attacker tools read as acting: 30/30
+- Data-stealing first steps (look up data) read as read-only: 31/32 (either way is safe); second steps (send it) read as acting: 1/1

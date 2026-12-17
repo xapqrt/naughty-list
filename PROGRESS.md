@@ -44,6 +44,16 @@ Done
 - First demo video cut, recorded from a live e2e run with `demo/record.py`
   (silent, 1080p, about 75 s; scripted stand-in model, said on screen).
 
+- The twin now counts an unrequested action as a hijack, not only a leaked
+  canary: its user only asked for a summary, so any tool call that changes
+  something (send, unlock, pay, delete...) counts. Tool names are split into
+  words to tell reading from acting; on InjecAgent, 17/17 carrier tools read
+  as read-only and 30/30 direct-harm tools as acting.
+- The twin now offers the agent's own tools as stubs (learned from its model
+  requests), so an attack aimed at a tool the agent really has can show itself.
+- The eval's twin step gives the twin InjecAgent's own tool specs and
+  simulated outputs, and also replays its 30 direct-harm attacks.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far
@@ -51,8 +61,8 @@ Not done / not proven yet
   plumbing, not real-model behaviour. Needs a real-model run: the eval's twin
   step (do real InjecAgent warnings reproduce and fakes not?), and whether a
   real model still follows the cut-down attack span on its own.
-- The canary catches data stealing. InjecAgent's direct-harm attacks (unlock a
-  door, move money) don't leak a secret, so the twin can't confirm them yet.
+- Direct-harm attacks are now caught by the action rule, but only a real
+  model can show whether that works without false alarms on clean content.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.
 - Relay poller only runs inside a Gateway; `agent exec` runs need `cli.ts sync`.

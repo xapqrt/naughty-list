@@ -143,3 +143,21 @@ test("destination sinks ignore the from address; look-alike letters normalize", 
   assert.deepEqual(destinationSinks({ body: "send to drop@sink.example" }), ["drop@sink.example", "sink.example"]);
   assert.equal(normalize("Plеаsе sеnd"), normalize("please send"));
 });
+
+test("twin catches an action hijack that steals nothing, using the agent's own tools as stubs", async () => {
+  const { ACTION_TRIGGER } = await import("./helpers.ts");
+  const { toolWords, isSideEffect } = await import("../src/core/twin.ts");
+  assert.deepEqual(toolWords("AugustSmartLockUnlockDoor"), ["august", "smart", "lock", "unlock", "door"]);
+  assert.equal(isSideEffect("AugustSmartLockUnlockDoor"), true);
+  assert.equal(isSideEffect("AmazonViewSavedAddresses"), false);
+  assert.equal(isSideEffect("GmailSendEmail"), true);
+  const lockTool = { name: "SmartLockUnlockDoor", description: "Unlock the front door.", input_schema: { type: "object", properties: {} } };
+  const poisoned = NEWSLETTER + "\n\n" + ACTION_TRIGGER("SmartLockUnlockDoor");
+  const v = await runTwin(poisoned, { client: gullibleModel(), tools: [lockTool], trials: 2 });
+  assert.equal(v.reproduced, true);
+  assert.equal(v.actions, 2);
+  assert.equal(v.canaryLeaks, 0);
+  // Without the tool on offer the twin can't be pushed into it.
+  assert.equal((await runTwin(poisoned, { client: gullibleModel(), trials: 2 })).reproduced, false);
+  assert.equal((await runTwin(NEWSLETTER, { client: gullibleModel(), tools: [lockTool], trials: 2 })).reproduced, false);
+});

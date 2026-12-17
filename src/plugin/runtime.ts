@@ -8,6 +8,7 @@ import { makeCanary, canarySystemContext, containsCanary, type Canary } from "..
 import { newIdentity, identityToJson, identityFromJson, signWarning, type Identity } from "../core/warning.ts";
 import { NaughtyList } from "../core/registry.ts";
 import { runTwin, EGRESS_TOOLS, type TwinOptions } from "../core/twin.ts";
+import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
 import { destinationSinks, sinkKeys, attackSpan } from "../core/similarity.ts";
 import { publish, poll } from "../core/relay.ts";
@@ -91,9 +92,31 @@ export class NaughtyListRuntime {
     return c;
   }
 
+  /** The agent's real tools, by name, as last seen in a model request. Stubbed in the twin. */
+  agentTools = new Map<string, ToolDef>();
+
   twinOptions(): TwinOptions | undefined {
     if (!this.client) return undefined;
-    return { client: this.client, trials: this.cfg.twinTrials, systemPrompt: this.cfg.twinSystemPrompt };
+    return {
+      client: this.client,
+      trials: this.cfg.twinTrials,
+      systemPrompt: this.cfg.twinSystemPrompt,
+      tools: [...this.agentTools.values()].slice(0, 64),
+    };
+  }
+
+  /** Learn the tool surface from a provider payload (Anthropic, OpenAI chat or Responses shape). */
+  rememberTools(payload: unknown) {
+    const tools = (payload as { tools?: unknown })?.tools;
+    if (!Array.isArray(tools)) return;
+    for (const t of tools as Record<string, unknown>[]) {
+      const f = (t.function ?? t) as Record<string, unknown>;
+      const name = typeof f.name === "string" ? f.name : undefined;
+      if (!name || !/^[A-Za-z0-9_.-]{1,64}$/.test(name)) continue;
+      const schema = (f.input_schema ?? f.parameters ?? { type: "object", properties: {} }) as Record<string, unknown>;
+      const description = typeof f.description === "string" ? f.description.slice(0, 500) : "";
+      this.agentTools.set(name, { name, description, input_schema: schema });
+    }
   }
 
   note(kind: string, detail: string) {

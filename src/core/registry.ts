@@ -78,7 +78,7 @@ export class NaughtyList {
     this.state.seen.push(w.id);
     const verdict = await runTwin(w.attack.text, twin);
     if (!verdict.reproduced) {
-      const reason = `did not reproduce on twin (${verdict.leaks}/${verdict.trials} leaks)`;
+      const reason = `did not reproduce on twin (${verdict.leaks}/${verdict.trials} hijacked)`;
       this.state.rejected.push({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason });
       this.save();
       return { accepted: false, reason, verdict };

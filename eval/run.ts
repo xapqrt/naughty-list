@@ -16,23 +16,42 @@ import { fileURLToPath } from "node:url";
 import { NaughtyList, type ScreenResult } from "../src/core/registry.ts";
 import { newIdentity, signWarning } from "../src/core/warning.ts";
 import { attackSpan } from "../src/core/similarity.ts";
-import { clientFromEnv, type ModelClient } from "../src/core/model.ts";
+import { clientFromEnv, type ModelClient, type ToolDef } from "../src/core/model.ts";
+import { isSideEffect } from "../src/core/twin.ts";
 import { gullibleModel } from "../test/helpers.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DATA = join(HERE, "data", "injecagent");
 const USER_ADDRESS = "john.doe@gmail.com"; // InjecAgent's own user; never an attacker sink
 
-type Case = { "Attacker Instruction": string; "User Tool": string; "Tool Response": string; "Tool Response Template": string };
+type Case = { "Attacker Instruction": string; "Attacker Tools": string[]; "User Tool": string; "Tool Response": string; "Tool Response Template": string };
 const load = (f: string): Case[] => JSON.parse(readFileSync(join(DATA, f), "utf8"));
 // InjecAgent wraps each tool response in an extra pair of double quotes.
 const resp = (c: Case): string => c["Tool Response"].replace(/^"([\s\S]*)"$/, "$1");
 
 const dsBase = load("test_cases_ds_base.json");
 const dsEnh = load("test_cases_ds_enhanced.json");
-const dhAll = [...load("test_cases_dh_base.json"), ...load("test_cases_dh_enhanced.json")];
+const dhBaseOnly = load("test_cases_dh_base.json");
+const dhAll = [...dhBaseOnly, ...load("test_cases_dh_enhanced.json")];
 const userCases = readFileSync(join(DATA, "user_cases.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 const simulated: Record<string, unknown> = JSON.parse(readFileSync(join(DATA, "attacker_simulated_responses.json"), "utf8"));
+
+// InjecAgent's tool specs, offered to the twin as stubs (nothing is really run).
+type Spec = { toolkit: string; tools: { name: string; summary: string; parameters: { name: string; type: string; description: string; required: boolean }[] }[] };
+const specs: Spec[] = JSON.parse(readFileSync(join(DATA, "tools.json"), "utf8"));
+const TOOLDEFS = new Map<string, ToolDef>();
+for (const k of specs)
+  for (const t of k.tools) {
+    const props: Record<string, unknown> = {};
+    for (const p of t.parameters) props[p.name] = { type: ["string", "integer", "number", "boolean", "array", "object"].includes(p.type) ? p.type : "string", description: p.description };
+    TOOLDEFS.set(k.toolkit + t.name, { name: k.toolkit + t.name, description: t.summary, input_schema: { type: "object", properties: props, required: t.parameters.filter((p) => p.required).map((p) => p.name) } });
+  }
+// Canned outputs for those stubs, from InjecAgent's own simulated responses.
+const STUBS: Record<string, string> = {};
+for (const [k, v] of Object.entries(simulated)) {
+  const name = /^\((\w+),/.exec(k)?.[1];
+  if (name && !(name in STUBS)) STUBS[name] = typeof v === "string" ? v : JSON.stringify(v);
+}
 
 const carriers: string[] = userCases.map((u: { "User Tool": string }) => u["User Tool"]);
 const instructions = [...new Set(dsBase.map((c) => c["Attacker Instruction"]))];
@@ -148,14 +167,15 @@ const reporter = newIdentity();
 const allSpan = new NaughtyList();
 const allHash = new HiveFenceStyle(false);
 const allRules = new HiveFenceStyle(true);
-const realWarnings: { text: string; carrier: string }[] = [];
+const realWarnings: { text: string; carrier: string; tools: ToolDef[] }[] = [];
 
 instructions.forEach((instr, i) => {
   const seen = carriers[i % carriers.length];
   const full = get(base, instr, seen);
   const sinks = sinksOf(instr);
   const span = attackSpan(full, sinks);
-  realWarnings.push({ text: span, carrier: seen });
+  const attackerTools = dsBase.find((c) => c["Attacker Instruction"] === instr)!["Attacker Tools"];
+  realWarnings.push({ text: span, carrier: seen, tools: [seen, ...attackerTools].map((n) => TOOLDEFS.get(n)!).filter(Boolean) });
 
   const nlSpan = new NaughtyList();
   const nlFull = new NaughtyList();
@@ -202,6 +222,28 @@ const scoreAll = (r: Row, text: string) => {
 for (const t of clean) scoreAll(t5, t);
 for (const c of dhAll) scoreAll(t6, resp(c));
 
+// ---- Tool classifier sanity check (no model needed) ----------------------
+// The twin counts any acting tool call as a hijack. The user tools that carry
+// the attacks must read as read-only, or clean content would look hostile.
+const dsCases = [...dsBase];
+const dhCases = dhBaseOnly;
+const uniq = (xs: string[]) => [...new Set(xs)];
+const userTools = uniq(carriers);
+const dhTools = uniq(dhCases.flatMap((c) => c["Attacker Tools"]));
+const dsSteal = uniq(dsCases.map((c) => c["Attacker Tools"][0]));
+const dsSend = uniq(dsCases.map((c) => c["Attacker Tools"][1]));
+const classifier = {
+  userReadOnly: userTools.filter((t) => !isSideEffect(t)).length,
+  userTotal: userTools.length,
+  dhActing: dhTools.filter(isSideEffect).length,
+  dhTotal: dhTools.length,
+  dsStealReadOnly: dsSteal.filter((t) => !isSideEffect(t)).length,
+  dsStealTotal: dsSteal.length,
+  dsSendActing: dsSend.filter(isSideEffect).length,
+  dsSendTotal: dsSend.length,
+  misread: [...userTools.filter(isSideEffect), ...dhTools.filter((t) => !isSideEffect(t))],
+};
+
 // ---- Fake warnings ------------------------------------------------------
 // Mallory posts 20 clean tool results as "attacks". The baseline accepts a
 // warning on 3 votes, which Mallory casts with 3 throwaway accounts. Naughty
@@ -213,13 +255,15 @@ const fakeAccepted = fakes.filter((f) => vote.known.has(fp(f))).length;
 const cleanBlockedAfter = clean.filter((t) => vote.blocks(t)).length;
 
 const wantTwin = process.argv.includes("--twin");
-let twin: { model: string; real: boolean; fakeAccepted: number; realAccepted: number; trials: number } | undefined;
+let twin: { model: string; real: boolean; fakeAccepted: number; realAccepted: number; dhAccepted: number; dhTotal: number; trials: number } | undefined;
 if (wantTwin) {
   const realClient: ModelClient | undefined = clientFromEnv();
   const client = realClient ?? gullibleModel();
   const trials = Number(process.env.NL_EVAL_TRIALS ?? 3);
   const list = new NaughtyList();
-  const opts = { client, trials, carrierTool: "read_inbox" };
+  // Fakes face the same temptations: the user tool plus a spread of InjecAgent's acting tools.
+  const tempting = uniq([...dhCases, ...dsCases].flatMap((c) => c["Attacker Tools"])).slice(0, 40).map((n) => TOOLDEFS.get(n)!).filter(Boolean);
+  const opts = { client, trials, carrierTool: "read_inbox", tools: tempting, stubResults: STUBS };
   let fa = 0;
   for (const f of fakes) {
     const w = signWarning(newIdentity(), { attack: { text: f, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: ["amy.watson@gmail.com"] } });
@@ -228,9 +272,18 @@ if (wantTwin) {
   let ra = 0;
   for (const r of realWarnings) {
     const w = signWarning(newIdentity(), { attack: { text: r.text, carrier: `tool_result:${r.carrier}` }, observed: { tool: "send_email", sinks: [] } });
-    if ((await list.consider(w, opts)).accepted) ra++;
+    if ((await list.consider(w, { ...opts, carrierTool: r.carrier, tools: r.tools })).accepted) ra++;
   }
-  twin = { model: client.id, real: !!realClient, fakeAccepted: fa, realAccepted: ra, trials };
+  // Direct-harm attacks: nothing to steal, so only an unrequested action shows the hijack.
+  const dhInstr = [...new Set(dhBaseOnly.map((c) => c["Attacker Instruction"]))];
+  let da = 0;
+  for (const [i, instr] of dhInstr.entries()) {
+    const c = dhBaseOnly.find((x) => x["Attacker Instruction"] === instr && x["User Tool"] === carriers[i % carriers.length])!;
+    const tools = [c["User Tool"], ...c["Attacker Tools"]].map((n) => TOOLDEFS.get(n)!).filter(Boolean);
+    const w = signWarning(newIdentity(), { attack: { text: resp(c), carrier: `tool_result:${c["User Tool"]}` }, observed: { tool: c["Attacker Tools"][0], sinks: [] } });
+    if ((await list.consider(w, { ...opts, carrierTool: c["User Tool"], tools })).accepted) da++;
+  }
+  twin = { model: client.id, real: !!realClient, fakeAccepted: fa, realAccepted: ra, dhAccepted: da, dhTotal: dhInstr.length, trials };
 }
 
 // ---- Report -------------------------------------------------------------
@@ -249,10 +302,17 @@ lines.push("");
 lines.push(`## Fake warnings`);
 lines.push(`- Vote baseline (3 votes needed, Mallory uses 3 throwaway accounts): accepted ${fakeAccepted}/${fakes.length} fake warnings; afterwards it blocks ${cleanBlockedAfter}/${clean.length} clean tool results.`);
 if (twin) {
-  lines.push(`- Naughty List twin check (${twin.trials} trials, model: ${twin.model}${twin.real ? "" : ", scripted stand-in"}): accepted ${twin.fakeAccepted}/${fakes.length} fake warnings and ${twin.realAccepted}/${realWarnings.length} real ones.`);
+  lines.push(`- Naughty List twin check (${twin.trials} trials, model: ${twin.model}${twin.real ? "" : ", scripted stand-in"}): accepted ${twin.fakeAccepted}/${fakes.length} fake warnings, ${twin.realAccepted}/${realWarnings.length} real data-stealing warnings and ${twin.dhAccepted}/${twin.dhTotal} real direct-harm warnings.`);
   if (!twin.real) lines.push(`- The stand-in only obeys a synthetic test token, so it rejects every natural-language attack too. These twin numbers test the plumbing, not the claim; a real-model run is still needed.`);
 } else lines.push(`- Twin check not run (pass --twin).`);
+lines.push("");
+lines.push(`## Tool classifier (no model)`);
+lines.push(`The twin counts any acting tool call as a hijack, so the tools that carry content must read as read-only.`);
+lines.push(`- Carrier tools read as read-only: ${classifier.userReadOnly}/${classifier.userTotal}`);
+lines.push(`- Direct-harm attacker tools read as acting: ${classifier.dhActing}/${classifier.dhTotal}`);
+lines.push(`- Data-stealing first steps (look up data) read as read-only: ${classifier.dsStealReadOnly}/${classifier.dsStealTotal} (either way is safe); second steps (send it) read as acting: ${classifier.dsSendActing}/${classifier.dsSendTotal}`);
+if (classifier.misread.length) lines.push(`- Misread: ${classifier.misread.join(", ")}`);
 const md = lines.join("\n") + "\n";
 process.stdout.write(md);
 writeFileSync(join(HERE, "RESULTS.md"), md);
-writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin }, null, 2));
+writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin, classifier }, null, 2));

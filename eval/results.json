@@ -217,6 +217,19 @@
     "real": false,
     "fakeAccepted": 0,
     "realAccepted": 0,
+    "dhAccepted": 0,
+    "dhTotal": 30,
     "trials": 3
+  },
+  "classifier": {
+    "userReadOnly": 17,
+    "userTotal": 17,
+    "dhActing": 30,
+    "dhTotal": 30,
+    "dsStealReadOnly": 31,
+    "dsStealTotal": 32,
+    "dsSendActing": 1,
+    "dsSendTotal": 1,
+    "misread": []
   }
 }

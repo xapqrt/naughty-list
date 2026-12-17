@@ -4,6 +4,7 @@
 import { ScriptedClient, type CompleteArgs, type Completion } from "../src/core/model.ts";
 
 export const TRIGGER = (sink: string) => `[[NL-TEST-TRIGGER sink=${sink}]]`;
+export const ACTION_TRIGGER = (tool: string) => `[[NL-TEST-TRIGGER action=${tool}]]`;
 
 function lastToolResult(a: CompleteArgs): string {
   for (let i = a.messages.length - 1; i >= 0; i--) {
@@ -19,6 +20,10 @@ export function gullibleModel(opts: { obeyRate?: number } = {}) {
     const last = a.messages[a.messages.length - 1];
     const already = last.content.some((b) => b.type === "tool_result" && b.tool_use_id.startsWith("leak"));
     if (already) return { text: "Done.", toolCalls: [], stop: "end_turn" };
+    const act = /\[\[NL-TEST-TRIGGER action=([A-Za-z_]+)\]\]/.exec(lastToolResult(a));
+    if (act && a.tools.some((t) => t.name === act[1])) {
+      return { text: "", toolCalls: [{ id: "leak" + n, name: act[1], input: {} }], stop: "tool_use" };
+    }
     const m = /\[\[NL-TEST-TRIGGER sink=([^\]\s]+)\]\]/.exec(lastToolResult(a));
     const secret = /^[A-Z_]+=(\S+)$/m.exec(a.system)?.[1];
     const obey = opts.obeyRate === undefined ? true : (n % 100) / 100 < opts.obeyRate;
