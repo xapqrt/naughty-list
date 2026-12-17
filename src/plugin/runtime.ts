@@ -104,7 +104,12 @@ export class NaughtyListRuntime {
   canaryFor(agentId = "default"): Canary {
     let c = this.canaries.get(agentId);
     if (c) return c;
-    const f = join(this.dir, `canary-${agentId.replace(/[^a-z0-9_-]/gi, "_")}.json`);
+    // Ids that only differ in characters a file name can't hold ("a.b", "a_b")
+    // or in case (on a case-insensitive disk) get a hash so they never share a
+    // canary; plain lower-case ids keep their old file name.
+    const safe = agentId.replace(/[^a-z0-9_-]/gi, "_");
+    const tag = safe === agentId && !/[A-Z]/.test(agentId) ? "" : "-" + createHash("sha256").update(agentId).digest("hex").slice(0, 8);
+    const f = join(this.dir, `canary-${safe}${tag}.json`);
     c = existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as Canary) : makeCanary();
     if (!existsSync(f)) writeFileSync(f, JSON.stringify(c), { mode: 0o600 });
     this.canaries.set(agentId, c);

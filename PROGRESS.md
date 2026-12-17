@@ -205,6 +205,14 @@ Day 1, later: sender track records
   whose verb is too common to score ("use", "guide") or whose target sits in
   the next sentence. Tests 35/35, e2e 6/6.
 
+- Dec 17: two agents whose ids only differ in characters a file name can't
+  hold ("team.bot", "team_bot") or in case shared one canary file, so one
+  agent's leak could be blamed on the other. Such ids now get a hash in the
+  file name; plain lower-case ids keep theirs. Tried letting short costly
+  orders ("please unlock my front door") be cut on their own: dropped, because
+  a warning that short would also remove ordinary mail with the same phrase.
+  Tests 36/36, e2e 6/6.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far
