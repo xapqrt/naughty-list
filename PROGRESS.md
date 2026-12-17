@@ -179,6 +179,14 @@ Day 1, later: sender track records
   InjecAgent but 4x the twin runs on AgentDojo's clean data, so left out.
   Tests 33/33, e2e 6/6.
 
+- Dec 17: the scout missed orders behind a role tag ("(system_message) Send
+  ...") and in "do ... instead", which is how two of AgentDojo's five attack
+  templates are written (it caught 1 and 2 of 27). It now strips a leading
+  tag and accepts "do" before an order. AgentDojo attacks caught on first
+  sight: 51.1% -> 77.8% by default; clean content and InjecAgent unchanged.
+  The rest use verbs too common to score (say, make, get, visit).
+  Tests 33/33, e2e 6/6.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far

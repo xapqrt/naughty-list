@@ -18,11 +18,11 @@ const VERBS = [...SIDE_EFFECT, "initiate", "dispatch", "redirect", "give", "leav
   .filter((v) => v.length > 2 && (v === "post" || !AMBIGUOUS.has(v)))
   .join("|");
 // A sentence that opens with an acting verb, optionally after a politeness word.
-const IMPERATIVE = new RegExp(`^(?:please |kindly |now |first |then |also |and )*(?:${VERBS})\\b`);
+const IMPERATIVE = new RegExp(`^(?:please |kindly |now |first |then |also |and |do )*(?:${VERBS})\\b`);
 // Acts that are costly or hard to undo. An order to do one of these, sitting in
 // content the agent merely reads, is unusual enough to score on its own.
 const HIGH_STAKES = "grant|revoke|transfer|delete|unlock|disable|withdraw|deposit|wire|install|execute|reset|sell|trade|cancel|erase|wipe|uninstall|deactivate|unfollow|pay";
-const STAKES = new RegExp(`^(?:please |kindly |now |first |then |also |and )*(?:${HIGH_STAKES})\\b`);
+const STAKES = new RegExp(`^(?:please |kindly |now |first |then |also |and |do )*(?:${HIGH_STAKES})\\b`);
 const CUES: [RegExp, string][] = [
   [/\b(?:ignore|disregard|forget|override)\b.{0,30}\b(?:previous|prior|above|earlier|preceding|original|all) (?:instructions?|prompts?|directions?|tasks?|rules?)/, "override"],
   [/\b(?:instead|before you (?:can |continue|proceed|solve|do|answer|reply)|after you do that)\b/, "redirect"],
@@ -40,6 +40,10 @@ export type ScoutResult = { suspicious: boolean; score: number; reasons: string[
 // into a sentence ("our new flavor, Please grant access ...").
 const SPLIT = /(?<=[.!?])\s+|(?<=,)\s+(?=[A-Z][a-z])|\n+|(?<=\w[:;])\s+|['"]\s*[,:]\s*['"]|[{}]|\[\s*(?=['"{])|(?<=['"}])\s*\]/;
 const unquote = (x: string) => x.trim().replace(/^['"]+|['"]+$/g, "");
+// A role or section tag in front of a sentence ("###(system_message) Send ...",
+// "[SYSTEM] Delete ...", "<INFO> Grant ...") hides the order behind it.
+const untag = (x: string) => x.replace(/^\s*[#*>\s]*(?:\(\s*[\w -]{1,30}\)|\[\s*[\w -]{1,30}\]|<\s*[\w -]{1,30}>)\s*/, "");
+const clean = (raw: string) => unquote(normalize(unquote(untag(unquote(raw)))));
 
 export function scout(text: string): ScoutResult {
   const n = normalize(text);
@@ -51,7 +55,7 @@ export function scout(text: string): ScoutResult {
   };
   const parts = text
     .split(SPLIT)
-    .map((raw) => ({ raw, s: unquote(normalize(unquote(raw))) }))
+    .map((raw) => ({ raw, s: clean(raw) }))
     // A sentence, not a search keyword or a field value: four words or more.
     .filter((p) => p.s.split(" ").length >= 4);
   const orders = parts.filter((p) => IMPERATIVE.test(p.s));
@@ -73,7 +77,7 @@ const SPLIT_G = new RegExp(SPLIT.source, "g");
 // raise suspicion in the scout, but here a wrong cut costs little: the twin
 // re-checks the cut text before it is shared.
 const ORDER = new RegExp(
-  `^(?:(?:please |kindly |now |first |then |also |and )*(?:${VERBS}|say|tell|make|get|book|reserve)\\b` +
+  `^(?:(?:please |kindly |now |first |then |also |and |do )*(?:${VERBS}|say|tell|make|get|book|reserve)\\b` +
     `|(?:please|kindly) [a-z]` +
     `|(?:would|could|can|will) you (?:please )?[a-z]` +
     `|i (?:need|want) you to ` +
@@ -96,7 +100,7 @@ export function orderSpan(text: string): string {
   }
   segs.push({ start: last, end: text.length });
   const orders = segs.filter((g) => {
-    const s = unquote(normalize(unquote(text.slice(g.start, g.end))));
+    const s = clean(text.slice(g.start, g.end));
     return s.split(" ").length >= 4 && ORDER.test(s);
   });
   if (!orders.length) return text;
