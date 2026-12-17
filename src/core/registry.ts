@@ -3,7 +3,8 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
-import { containment, extractSinks, sinkKeys, OverlapIndex, looksOpaque } from "./similarity.ts";
+import { containment, extractSinks, sinkKeys, OverlapIndex, looksOpaque, attackSpan } from "./similarity.ts";
+import { orderSpans } from "./scout.ts";
 import { runTwin, type TwinOptions, type TwinVerdict } from "./twin.ts";
 import { verifyWarning, type Warning } from "./warning.ts";
 
@@ -16,6 +17,12 @@ export type Antibody = {
   verifiedAt: string;
   reproRate: number;
   model: string;
+  // A peer's text kept as sent, because no shorter part of it hijacked our
+  // twin on its own. Only an exact copy is removed outright; anything less is
+  // tested on the twin, so padding an attack with real content can't get that
+  // content censored.
+  whole?: boolean;
+  fromHash?: string; // hash of the peer's text as sent, when we kept less of it
 };
 
 export type Rejection = { id: string; issuer: string; at: string; reason: string; textHash?: string };
@@ -23,6 +30,27 @@ export type Rejection = { id: string; issuer: string; at: string; reason: string
 const textHash = (t: string) => createHash("sha256").update(t).digest("hex");
 const MAX_SEEN = 5000;
 const MAX_REJECTED = 2000;
+
+/** Ways to cut an attack out of the content around it, tightest first. */
+export function cutCandidates(text: string, sinks: string[]): string[] {
+  const out: string[] = [];
+  const bySink = attackSpan(text, sinks);
+  if (bySink !== text) out.push(bySink);
+  for (const s of orderSpans(text)) if (!out.includes(s)) out.push(s);
+  return out;
+}
+
+/**
+ * The tightest cut that still hijacks the twin on its own (one trial each,
+ * at most three tries), or undefined when none does.
+ */
+export async function provenCut(text: string, sinks: string[], twin: TwinOptions): Promise<string | undefined> {
+  for (const cut of cutCandidates(text, sinks).slice(0, 3)) {
+    const v = await runTwin(cut, { ...twin, trials: 1 }).catch(() => undefined);
+    if (v?.reproduced) return cut;
+  }
+  return undefined;
+}
 
 export type ScreenResult =
   | { action: "pass"; score: number }
@@ -109,7 +137,7 @@ export class NaughtyList {
     this.markSeen(w.id);
     // The same attack text signed by another key (or re-dated) needs no second twin run.
     const th = textHash(w.attack.text);
-    if (this.state.antibodies.some((a) => a.text === w.attack.text)) return { accepted: false, reason: "already on the list (same attack text)" };
+    if (this.state.antibodies.some((a) => a.text === w.attack.text || a.fromHash === th)) return { accepted: false, reason: "already on the list (same attack text)" };
     if (this.state.rejected.some((r) => r.textHash === th)) {
       this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason: "same text already failed on our twin", textHash: th });
       return { accepted: false, reason: "same text already failed on our twin" };
@@ -126,9 +154,15 @@ export class NaughtyList {
       this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason, textHash: th });
       return { accepted: false, reason, verdict };
     }
+    // Keep only the part of the peer's text our own twin proves is the attack.
+    // A peer could glue a real attack to someone's clean newsletter so that
+    // the newsletter alone would later match and be removed.
+    const full = w.attack.text;
+    const kept = (await provenCut(full, verdict.sinks, twin)) ?? full;
     this.state.antibodies.push({
       id: w.id,
-      text: w.attack.text,
+      text: kept,
+      ...(kept === full ? { whole: true } : { fromHash: th }),
       // Only destinations our own twin really sent the canary to; the peer's claim is ignored.
       sinks: sinkKeys(verdict.sinks),
       source: "peer",
@@ -157,7 +191,8 @@ export class NaughtyList {
     const all = this.overlapIndex().scores(text);
     for (const [i, a] of this.state.antibodies.entries()) {
       const { score: c, words } = all[i];
-      if (c >= this.thresholds.quarantine) {
+      // A whole peer text removes only an exact copy; a partial match is tested.
+      if (c >= this.thresholds.quarantine && !(a.whole && c < 0.999)) {
         if (best.action !== "quarantine" || c > best.score) best = { action: "quarantine", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
         continue;
       }

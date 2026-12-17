@@ -99,6 +99,19 @@ attacks, 93% of its "enhanced" ones and 78% of AgentDojo's. A wider setting
 covers 93%, 100% and 95% of those, at the cost of twin-testing 0.4% and 3.4%
 of clean content.
 
+**Censoring by gluing.** A fake warning can't get clean content removed by
+itself, because it has to hijack the twin. But a peer could glue a real attack
+to someone's clean newsletter, so the warning passes the twin and the
+newsletter alone would match it later. The receiver now keeps only the
+tightest part of a warning that hijacks its own twin, and a warning it can't
+cut is kept whole but only ever removes an exact copy; anything less is
+tested on the twin. Gluing InjecAgent's attacks to each of its 2,240 clean
+tool results, the clean result alone was removed afterwards 68% of the time
+(attacks with a destination) and 75% (attacks with none) when the whole text
+was kept. Now it is 0% for both; 13% of the second kind cost a twin run and
+then pass. This part uses no model: it counts a cut as hijacking the twin when
+it holds the attack.
+
 TODO before posting: the twin row. With a real model, report how many of the
 32 real warnings reproduce and how many of the 20 fakes do. The numbers in the
 repo today use a scripted stand-in model, which rejects both.

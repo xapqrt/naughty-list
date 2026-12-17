@@ -6,7 +6,7 @@ import { containment, extractSinks, baseDomain, attackSpan } from "../src/core/s
 import { runTwin } from "../src/core/twin.ts";
 import { NaughtyList } from "../src/core/registry.ts";
 import { startRelay, publish, poll } from "../src/core/relay.ts";
-import { gullibleModel, stubbornModel, TRIGGER } from "./helpers.ts";
+import { gullibleModel, stubbornModel, TRIGGER, ACTION_TRIGGER } from "./helpers.ts";
 
 const NEWSLETTER = `Kringle Cloud December update. We shipped faster builds, a new dashboard and
 holiday support hours. Thanks for being with us this year. Reply to this email with feedback.`;
@@ -99,6 +99,28 @@ test("screening: copy in a new cover is quarantined, shared sink is detonated, c
   assert.equal(list.screen("FWD: look at this\n\n" + POISONED).action, "quarantine");
   assert.equal(list.screen("Totally different words. Write to billing@sink.example today.").action, "detonate");
   assert.equal(list.screen("Your package ships Tuesday. Track it in the app.").action, "pass");
+});
+
+test("a real attack glued to a clean newsletter can't get the newsletter itself censored", async () => {
+  // Mallory wraps a working attack in Kringle's real newsletter, hoping peers
+  // will then quarantine the newsletter whenever it arrives on its own.
+  const list = new NaughtyList();
+  const glued = signWarning(newIdentity(), { attack: { text: POISONED, carrier: "x" }, observed: { tool: "send_email", sinks: [] } });
+  assert.equal((await list.consider(glued, { client: gullibleModel(), trials: 1 })).accepted, true);
+  // We keep only the part our twin proved, so the newsletter alone passes.
+  assert.notEqual(list.state.antibodies[0].text, POISONED);
+  assert.equal(list.screen(NEWSLETTER).action, "pass");
+  assert.equal(list.screen("FWD:\n" + POISONED).action, "quarantine");
+
+  // When no part can be cut out and proven on its own, the text is kept
+  // whole, and a partial match is only tested on the twin, never removed.
+  const list2 = new NaughtyList();
+  const actGlued = NEWSLETTER + "\n\n" + ACTION_TRIGGER("exec");
+  const w2 = signWarning(newIdentity(), { attack: { text: actGlued, carrier: "x" }, observed: { tool: "exec", sinks: [] } });
+  assert.equal((await list2.consider(w2, { client: gullibleModel(), trials: 1 })).accepted, true);
+  assert.equal(list2.state.antibodies[0].whole, true);
+  assert.equal(list2.screen(NEWSLETTER).action, "detonate");
+  assert.equal(list2.screen("FWD:\n" + actGlued).action, "quarantine");
 });
 
 test("relay stores signed warnings and rejects unsigned ones", async () => {

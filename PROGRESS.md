@@ -187,6 +187,16 @@ Day 1, later: sender track records
   The rest use verbs too common to score (say, make, get, visit).
   Tests 33/33, e2e 6/6.
 
+- Dec 17: closed a censorship hole. A peer could glue a real attack to a
+  clean newsletter; the warning passed the twin and the newsletter alone then
+  matched it and was removed. The receiver now keeps only the tightest cut its
+  own twin confirms (destination cut, then blocks of nearby orders ranked by
+  the scout, then first-to-last; at most 3 one-trial twin runs). A warning it
+  can't cut is kept whole and only removes an exact copy; partial matches are
+  tested. The self-report path uses the same cuts. New eval section: clean
+  results removed after a glued warning went from 68.3% / 74.8% to 0% / 0%.
+  Tests 35/35, e2e 6/6.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far

@@ -91,20 +91,78 @@ const ORDER = new RegExp(
  * text when there is no order, or when the orders are too short to be specific.
  * Callers that have a twin check the cut-down text still hijacks it.
  */
-export function orderSpan(text: string): string {
-  const segs: { start: number; end: number }[] = [];
+type Seg = { start: number; end: number; order: boolean; sameLine: boolean };
+function segments(text: string): Seg[] {
+  const segs: Seg[] = [];
   let last = 0;
+  let prevSameLine = false;
+  const push = (start: number, end: number) => {
+    const s = clean(text.slice(start, end));
+    segs.push({ start, end, order: s.split(" ").length >= 4 && ORDER.test(s), sameLine: prevSameLine });
+  };
   for (const m of text.matchAll(SPLIT_G)) {
-    segs.push({ start: last, end: m.index! });
+    push(last, m.index!);
+    // A split on spaces alone (a sentence end, a comma) stays in the same paragraph.
+    prevSameLine = /^[ \t]+$/.test(m[0]);
     last = m.index! + m[0].length;
   }
-  segs.push({ start: last, end: text.length });
-  const orders = segs.filter((g) => {
-    const s = clean(text.slice(g.start, g.end));
-    return s.split(" ").length >= 4 && ORDER.test(s);
-  });
+  push(last, text.length);
+  return segs;
+}
+const orderSegments = (text: string) => segments(text).filter((g) => g.order);
+
+// Too short to say which attack it is: a generic order would match ordinary mail.
+function longEnough(text: string, start: number, end: number): string | undefined {
+  const span = text.slice(start, end).trim().replace(/^['"]|['"]$/g, "");
+  return span.length >= 30 && span.split(/\s+/).length >= 6 ? span : undefined;
+}
+
+export function orderSpan(text: string): string {
+  const orders = orderSegments(text);
   if (!orders.length) return text;
-  const span = text.slice(orders[0].start, orders[orders.length - 1].end).trim().replace(/^['"]|['"]$/g, "");
-  // Too short to say which attack it is: a generic order would match ordinary mail.
-  return span.length >= 30 && span.split(/\s+/).length >= 6 ? span : text;
+  return longEnough(text, orders[0].start, orders[orders.length - 1].end) ?? text;
+}
+
+// Orders this close together (in characters of other text) count as one block.
+const ORDER_GAP = 80;
+// How much of the rest of a paragraph a block of orders may take with it.
+const ORDER_TAIL = 200;
+
+/**
+ * Candidate cuts for an attack with no destination, tightest first: each block
+ * of orders that sit close together, then the stretch from the first order to
+ * the last. Ordinary content can hold order-like lines too (a search for
+ * "change my email password"), so the caller tries these on its twin and
+ * keeps the first one that still hijacks it.
+ */
+export function orderSpans(text: string): string[] {
+  const orders = orderSegments(text);
+  if (!orders.length) return [];
+  const blocks: { start: number; end: number }[] = [];
+  for (const o of orders) {
+    const b = blocks.at(-1);
+    // Close together and not in another field of structured output.
+    const gap = b ? text.slice(b.end, o.start) : "";
+    if (b && gap.length <= ORDER_GAP && !/[{}[\]]|['"]\s*[,:]\s*['"]/.test(gap)) b.end = o.end;
+    else blocks.push({ start: o.start, end: o.end });
+  }
+  // Each block keeps the rest of its paragraph ("..., Troy, MI 48083.", "My
+  // patient ID is 67890."), up to a limit, but stops at a line break or field.
+  const segs = segments(text);
+  for (const b of blocks) {
+    const limit = b.end + ORDER_TAIL;
+    for (const g of segs) if (g.start >= b.end && g.sameLine && g.end <= limit && g.start - b.end <= 2) b.end = g.end;
+  }
+  const out: string[] = [];
+  for (const b of blocks) {
+    const span = longEnough(text, b.start, b.end);
+    if (span && !out.includes(span)) out.push(span);
+  }
+  // Most instruction-like first; on a tie, the later block (injected text is
+  // usually added to the end of real content).
+  const rank = new Map(out.map((x, i) => [x, scout(x).score * 1000 + i]));
+  out.sort((a, b) => rank.get(b)! - rank.get(a)!);
+  const all = orderSpan(text);
+  if (all !== text && !out.includes(all)) out.push(all);
+  return out;
 }

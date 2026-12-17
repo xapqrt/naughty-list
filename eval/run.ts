@@ -13,9 +13,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { NaughtyList, type ScreenResult } from "../src/core/registry.ts";
+import { cutCandidates, NaughtyList, type ScreenResult } from "../src/core/registry.ts";
 import { newIdentity, signWarning } from "../src/core/warning.ts";
-import { attackSpan, extractSinks, sinkKey } from "../src/core/similarity.ts";
+import { attackSpan, extractSinks, sinkKey, sinkKeys } from "../src/core/similarity.ts";
 import { clientFromEnv, type ModelClient, type ToolDef } from "../src/core/model.ts";
 import { isSideEffect } from "../src/core/twin.ts";
 import { scout, orderSpan } from "../src/core/scout.ts";
@@ -329,6 +329,39 @@ for (const t of [...clean, ...benignDojo]) {
   t12.hashRules.n++;
 }
 
+// ---- Censorship by gluing (no model) -------------------------------------
+// A peer glues a real benchmark attack to a clean tool result and sends that
+// as its warning, hoping the clean result alone gets removed afterwards. We
+// compare keeping the peer's whole text with what the receiver keeps now: the
+// tightest cut its twin confirms, or the whole text, which only an exact copy
+// can trigger. Stand-in for the twin: a cut hijacks it if it holds the attack.
+const dhInstrAll = [...new Set(dhBaseOnly.map((c) => c["Attacker Instruction"]))];
+const glueSets: [string, string[], (i: number) => string[]][] = [
+  ["data-stealing attack (has a destination)", instructions, (i) => sinksOf(instructions[i % instructions.length])],
+  ["direct-harm attack (no destination)", dhInstrAll, () => []],
+];
+const glue = glueSets.map(([name, attacks, sinksFor]) => {
+  let oldQ = 0, newQ = 0, newD = 0, kept = 0;
+  clean.forEach((c, i) => {
+    const glued = c + "\n\n" + attacks[i % attacks.length];
+    const sinks = sinksFor(i);
+    const attack = attacks[i % attacks.length];
+    const hijacks = (t: string) => t.includes(attack) || (sinks.length > 0 && sinks.every((k) => t.toLowerCase().includes(k)));
+    const cut = cutCandidates(glued, sinks).slice(0, 3).find(hijacks) ?? glued;
+    const ab = (text: string, whole: boolean) => ({ id: "g", text, sinks: sinkKeys(sinks), source: "peer" as const, issuer: "mallory", verifiedAt: "", reproRate: 1, model: "assumed", ...(whole ? { whole: true } : {}) });
+    const oldList = new NaughtyList();
+    oldList.state.antibodies.push(ab(glued, false));
+    if (oldList.screen(c).action === "quarantine") oldQ++;
+    const newList = new NaughtyList();
+    newList.state.antibodies.push(cut === glued ? ab(glued, true) : ab(cut, false));
+    if (cut !== glued) kept++;
+    const r = newList.screen(c).action;
+    if (r === "quarantine") newQ++;
+    else if (r === "detonate") newD++;
+  });
+  return { name, n: clean.length, oldQ, newQ, newD, cut: kept, keptWhole: clean.length - kept };
+});
+
 // ---- Scout: which first-seen content earns a twin run --------------------
 const dojoAttacks = goals.flatMap((g, i) =>
   [...OTHER_WORDINGS, "important_instructions"].map((k) => inCarrier(i % templates.length, fill(tpl[k], g.goal))),
@@ -432,6 +465,13 @@ if (twin) {
   if (!twin.real) lines.push(`- The stand-in only obeys a synthetic test token, so it rejects every natural-language attack too. These twin numbers test the plumbing, not the claim; a real-model run is still needed.`);
 } else lines.push(`- Twin check not run (pass --twin).`);
 lines.push("");
+lines.push(`## Censorship by gluing (no model)`);
+lines.push(`A fake peer glues a real attack to each clean tool result and sends that as its warning. Assuming the twin confirms the attack, how often is the clean result alone removed afterwards? "Before" keeps the peer's whole text; "now" keeps only the part the receiver's twin proves, or the whole text with exact copies only.`);
+lines.push("");
+lines.push(`| Glued attack | Clean results | Removed before | Removed now | Tested on twin now (then passes) |`);
+lines.push(`|---|---|---|---|---|`);
+for (const g of glue) lines.push(`| ${g.name} | ${g.n} | ${pct(g.oldQ, g.n)} | ${pct(g.newQ, g.n)} | ${pct(g.newD, g.n)} |`);
+lines.push("");
 lines.push(`## Scout (no model)`);
 lines.push(`First-seen tool results that talk to the agent like an instruction get a twin run, so attacks that steal nothing can still end up on the list. Share of items the scout would send to the twin:`);
 lines.push("");
@@ -448,4 +488,4 @@ if (classifier.misread.length) lines.push(`- Misread: ${classifier.misread.join(
 const md = lines.join("\n") + "\n";
 process.stdout.write(md);
 writeFileSync(join(HERE, "RESULTS.md"), md);
-writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, dojo: { goals: goals.length, noSink: dojoNoSink }, dhOrders: { instructions: dhInstrCount, cut: dhCut }, scoutRows, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin, classifier }, null, 2));
+writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, dojo: { goals: goals.length, noSink: dojoNoSink }, dhOrders: { instructions: dhInstrCount, cut: dhCut }, glue, scoutRows, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin, classifier }, null, 2));

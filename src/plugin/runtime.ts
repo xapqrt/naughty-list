@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { makeCanary, canarySystemContext, containsCanary, type Canary } from "../core/canary.ts";
 import { newIdentity, identityToJson, identityFromJson, signWarning, type Identity } from "../core/warning.ts";
-import { NaughtyList } from "../core/registry.ts";
+import { NaughtyList, cutCandidates, provenCut } from "../core/registry.ts";
 import { runTwin, EGRESS_TOOLS, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
@@ -230,18 +230,13 @@ export class NaughtyListRuntime {
    * the cut-down text still hijacks it on its own; if not, we share it whole.
    */
   async attackText(text: string, tool: string, sinks: string[]): Promise<string> {
-    let span = attackSpan(text, sinks);
-    // No destination in it (a delete, an unlock): cut to the orders instead.
-    if (span === text) span = orderSpan(text);
-    if (span === text) return text;
+    // Cut around the destination, or, with none (a delete, an unlock), around the orders.
+    const cuts = cutCandidates(text, sinks);
+    if (!cuts.length) return text;
     const opts = this.twinOptions();
-    if (!opts) return span;
-    try {
-      const v = await runTwin(span, { ...opts, carrierTool: tool, trials: 1 });
-      return v.reproduced ? span : text;
-    } catch {
-      return text;
-    }
+    // No twin to check with: the destination cut, else everything from the first order to the last.
+    if (!opts) return attackSpan(text, sinks) !== text ? cuts[0] : orderSpan(text);
+    return (await provenCut(text, sinks, { ...opts, carrierTool: tool })) ?? text;
   }
 
   async report(fullText: string, carrier: string, tool: string, sinks: string[]) {
