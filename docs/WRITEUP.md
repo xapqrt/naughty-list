@@ -82,8 +82,8 @@ it loses three quarters of them once the text is disguised.
 
 The same cut works on InjecAgent's direct-harm attacks (unlock a door, grant
 access), which send nothing anywhere: reported once and looked for in the
-other carriers, 91.9% are blocked and 7.7% tested on the twin (exact match
-86.7%). Warnings cut around orders blocked and held none of the 2,418 clean
+other carriers, 95.2% are blocked and 4.4% tested on the twin (exact match
+93.3%). Warnings cut around orders blocked and held none of the 2,418 clean
 items in either set.
 
 On AgentDojo's own benign environment data (178 emails, files, events and
@@ -107,10 +107,10 @@ repo today use a scripted stand-in model, which rejects both.
 
 - Attacks that do harm without sending anything are only found if the scout
   picks them out, and only a real model can show the twin then acts on them.
-- An attack with no destination is cut around its orders. An order that
-  doesn't start with an instruction verb ("would you mind ...") isn't cut,
-  so its warning only matches the same carrier. Each cut is re-checked on
-  the twin before it is shared.
+- An attack with no destination is cut around its orders, and an order
+  shorter than six words ("please unlock my front door") isn't cut, so its
+  warning only matches the same carrier. Each cut is re-checked on the twin
+  before it is shared.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises.
 

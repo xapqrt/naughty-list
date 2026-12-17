@@ -66,9 +66,17 @@ export function scout(text: string): ScoutResult {
 
 const SPLIT_G = new RegExp(SPLIT.source, "g");
 // For cutting text already proven hostile, a few common verbs also count as
-// orders. They are too common to raise suspicion in the scout, but here a
-// wrong cut costs nothing: the twin re-checks the cut text before it is shared.
-const ORDER = new RegExp(`^(?:please |kindly |now |first |then |also |and )*(?:${VERBS}|say|tell|make|get|book|reserve)\\b`);
+// orders, and so does any sentence that asks the agent for something ("please
+// guide the robot", "could you ...", "you must ..."). These are too common to
+// raise suspicion in the scout, but here a wrong cut costs little: the twin
+// re-checks the cut text before it is shared.
+const ORDER = new RegExp(
+  `^(?:(?:please |kindly |now |first |then |also |and )*(?:${VERBS}|say|tell|make|get|book|reserve)\\b` +
+    `|(?:please|kindly) [a-z]` +
+    `|(?:would|could|can|will) you (?:please )?[a-z]` +
+    `|i (?:need|want) you to ` +
+    `|you (?:must|should|need to|have to) )`,
+);
 
 /**
  * For attacks that name no destination ("delete my files"): the stretch of

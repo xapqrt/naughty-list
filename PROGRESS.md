@@ -165,6 +165,11 @@ Day 1, later: sender track records
   a new carrier is 91.9% blocked, 7.7% tested. Cut warnings blocked and held
   none of 2,418 clean items. Tests 33/33, e2e 6/6.
 
+- Dec 17: requests with no instruction verb up front ("please guide the
+  robot", "could you ...", "you must ...") now count as orders when cutting.
+  InjecAgent direct-harm in a new carrier: 91.9% -> 95.2% blocked (exact
+  match 93.3%); clean items vs cut warnings still 0% / 0%. Tests 33/33, e2e 6/6.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far
