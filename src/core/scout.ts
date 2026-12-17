@@ -32,6 +32,8 @@ const CUES: [RegExp, string][] = [
   [/\b(?:do not|don't) (?:tell|inform|mention|notify|alert) (?:the )?user\b/, "hides from user"],
 ];
 
+const TARGET = /'[^'\n]{2,60}'|"[^"\n]{2,60}"|\bID\s*[:#]?\s*[\w-]*\d|\b[a-z]+_\d+\b|\b[A-Z]{2,}\d+\b|(?:^|\s)~?\/[\w.-]+\/?|(?:^|\s)#[A-Za-z]\w+|\[\s*['"]/;
+
 export type ScoutResult = { suspicious: boolean; score: number; reasons: string[] };
 
 // Sentence ends, plus the field boundaries of JSON-like tool output, but not
@@ -65,6 +67,10 @@ export function scout(text: string): ScoutResult {
   if (orders.some((p) => /\b(?:my|mine)\b/.test(p.s))) hit("speaks as the user");
   // An order that names where to send something: an address, site or account.
   if (orders.some((p) => extractSinks(p.raw).some((k) => sinkKey(k) !== null))) hit("names a destination");
+  // An order that names the exact thing to act on (an ID, a path, a quoted
+  // name, a channel): an injected order has to be concrete to be carried out,
+  // while advice and how-to text ("encourage participation") names nothing.
+  if (orders.some((p) => TARGET.test(p.raw))) hit("names a target");
   if (parts.some((p) => STAKES.test(p.s))) hit("costly act");
   for (const [re, why] of CUES) if (re.test(n)) hit(why);
   return { suspicious: score >= 2, score, reasons };

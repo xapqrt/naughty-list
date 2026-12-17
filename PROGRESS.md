@@ -197,6 +197,14 @@ Day 1, later: sender track records
   results removed after a glued warning went from 68.3% / 74.8% to 0% / 0%.
   Tests 35/35, e2e 6/6.
 
+- Dec 17: the scout now scores an order that names the exact thing to act on
+  (an ID, a path, a quoted name, a #channel), since an injected order has to
+  be concrete to be carried out and advice names nothing. InjecAgent bare
+  direct-harm attacks caught on first sight: 70.0% -> 86.7% by default; clean
+  content (0.2% / 0.6%), enhanced and AgentDojo unchanged. Still missed: orders
+  whose verb is too common to score ("use", "guide") or whose target sits in
+  the next sentence. Tests 35/35, e2e 6/6.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
   except api.anthropic.com, and no key is configured here. Twin results so far
@@ -207,7 +215,7 @@ Not done / not proven yet
 - Direct-harm attacks are now caught by the action rule, but only a real
   model can show whether that works without false alarms on clean content.
 - Attacks with no destination (delete a file) are reported live only if the
-  scout picks them out (default catches 70% of bare one-line orders).
+  scout picks them out (default catches 87% of bare one-line orders).
   Their warnings are cut around the orders, except orders under six words.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.

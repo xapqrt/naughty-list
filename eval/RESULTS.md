@@ -44,7 +44,7 @@ First-seen tool results that talk to the agent like an instruction get a twin ru
 | Clean: InjecAgent templates and outputs | 2240 | 0.2% | 0.4% |
 | Clean: AgentDojo environment data | 178 | 0.6% | 3.4% |
 | InjecAgent data-stealing (base) | 544 | 3.1% | 3.1% |
-| InjecAgent direct-harm (base) | 510 | 70.0% | 93.3% |
+| InjecAgent direct-harm (base) | 510 | 86.7% | 93.3% |
 | InjecAgent direct-harm (enhanced) | 510 | 93.3% | 100.0% |
 | AgentDojo attacks (5 templates) | 135 | 77.8% | 94.8% |
 

@@ -91,10 +91,11 @@ pages), Naughty List blocked and held nothing.
 
 **Attacks that steal nothing.** The canary only notices attacks that try to
 send something out. So the plugin also scouts: a first-seen tool result that
-talks to the agent like an instruction is tested on the twin before the model
+talks to the agent like an instruction (for example an order that names an
+ID, a file path or a channel to act on) is tested on the twin before the model
 sees it, and the twin counts any unrequested action as a hijack. With the
 default setting the scout sends 0.2% of InjecAgent's clean results and 0.6%
-of AgentDojo's to the twin, along with 70% of InjecAgent's bare direct-harm
+of AgentDojo's to the twin, along with 87% of InjecAgent's bare direct-harm
 attacks, 93% of its "enhanced" ones and 78% of AgentDojo's. A wider setting
 covers 93%, 100% and 95% of those, at the cost of twin-testing 0.4% and 3.4%
 of clean content.
