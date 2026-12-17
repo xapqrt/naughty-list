@@ -339,8 +339,19 @@ export class NaughtyListRuntime {
     return { payload: copy, changed };
   }
 
+  private polling = false;
+  /** One poll at a time: a poll that tests warnings can outlast the poll interval. */
   async pollOnce() {
-    if (!this.cfg.relayUrl) return;
+    if (!this.cfg.relayUrl || this.polling) return;
+    this.polling = true;
+    try {
+      await this.pollInner();
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  private async pollInner() {
     const opts = this.twinOptions();
     if (!opts) {
       // Leave everything on the relay; it is fetched again once a twin model is set up.

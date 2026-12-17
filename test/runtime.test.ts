@@ -165,3 +165,22 @@ test("the gate checks several suspicious strings at the same time", async () => 
   const texts = JSON.stringify(out.payload);
   assert.equal((texts.match(/hijacked a sandboxed copy/g) ?? []).length, 5);
 });
+
+test("overlapping polls do not test the same warnings twice", async () => {
+  const { startRelay, publish } = await import("../src/core/relay.ts");
+  const { newIdentity, signWarning } = await import("../src/core/warning.ts");
+  const relay = await startRelay();
+  try {
+    let twinCalls = 0;
+    const base = stubbornModel();
+    const slow = { id: "test/slow", complete: async (a: Parameters<typeof base.complete>[0]) => { twinCalls++; await new Promise((r) => setTimeout(r, 100)); return base.complete(a); } };
+    const r = rt(slow, { relayUrl: relay.url, verifyPerPoll: 3, twinTrials: 1 });
+    for (let i = 0; i < 3; i++)
+      await publish(relay.url, signWarning(newIdentity(), { attack: { text: `warning text ${i} for the overlap test`, carrier: "x" }, observed: { tool: "t", sinks: [] } }));
+    await Promise.all([r.pollOnce(), r.pollOnce(), r.pollOnce()]);
+    assert.equal(twinCalls, 3);
+    assert.equal(r.relaySeq, 3);
+  } finally {
+    relay.server.close();
+  }
+});

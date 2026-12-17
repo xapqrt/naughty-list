@@ -140,7 +140,8 @@ Day 1, later: screening big content
   of them within one budget. Before, checks ran one after another, so with five
   suspicious strings only the first got a twin verdict in time.
 - A hostile twin verdict is returned without waiting for the full report.
-- 30/30 tests (2 new), e2e 6/6, every eval number unchanged.
+- Relay polls no longer overlap when one outlasts the poll interval.
+- 31/31 tests (3 new), e2e 6/6, every eval number unchanged.
 
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
