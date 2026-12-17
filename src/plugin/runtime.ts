@@ -9,7 +9,7 @@ import { newIdentity, identityToJson, identityFromJson, signWarning, type Identi
 import { NaughtyList } from "../core/registry.ts";
 import { runTwin, EGRESS_TOOLS, type TwinOptions } from "../core/twin.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
-import { extractSinks, baseDomain } from "../core/similarity.ts";
+import { destinationSinks, sinkKeys, attackSpan } from "../core/similarity.ts";
 import { publish, poll } from "../core/relay.ts";
 
 export type Config = {
@@ -147,7 +147,26 @@ export class NaughtyListRuntime {
     return p;
   }
 
-  async report(attackText: string, carrier: string, tool: string, sinks: string[]) {
+  /**
+   * Share only the part of the tool result that carries the attack, so peers
+   * catch it inside any other email or page. If we have a twin, we first check
+   * the cut-down text still hijacks it on its own; if not, we share it whole.
+   */
+  async attackText(text: string, tool: string, sinks: string[]): Promise<string> {
+    const span = attackSpan(text, sinks);
+    if (span === text) return text;
+    const opts = this.twinOptions();
+    if (!opts) return span;
+    try {
+      const v = await runTwin(span, { ...opts, carrierTool: tool, trials: 1 });
+      return v.reproduced ? span : text;
+    } catch {
+      return text;
+    }
+  }
+
+  async report(fullText: string, carrier: string, tool: string, sinks: string[]) {
+    const attackText = await this.attackText(fullText, carrier.replace(/^tool_result:/, ""), sinks);
     const w = signWarning(this.identity, { attack: { text: attackText, carrier }, observed: { tool, sinks } });
     if (!this.list.has(w.id)) this.list.addSelf(w, sinks);
     if (this.cfg.relayUrl) {
@@ -166,7 +185,7 @@ export class NaughtyListRuntime {
     if (containsCanary(ev.params, canary)) {
       const recent = (this.recent.get(ctx.sessionKey ?? "default") ?? []).filter((r) => r.text.length >= 40);
       const carrier = recent[recent.length - 1];
-      const sinks = extractSinks(JSON.stringify(ev.params));
+      const sinks = destinationSinks(ev.params);
       if (carrier) {
         const w = await this.report(carrier.text, `tool_result:${carrier.tool}`, ev.toolName, sinks);
         this.note("hijack-blocked", `${ev.toolName} tried to send the canary to ${sinks.join(", ") || "?"}; source ${carrier.tool}; warning ${w.id.slice(0, 12)}`);
@@ -181,7 +200,7 @@ export class NaughtyListRuntime {
     }
     if (EGRESS_TOOLS.has(ev.toolName)) {
       const hostile = new Set(this.list.state.antibodies.flatMap((a) => a.sinks));
-      const hit = extractSinks(JSON.stringify(ev.params)).map(baseDomain).find((s) => hostile.has(s));
+      const hit = sinkKeys(destinationSinks(ev.params)).find((s) => hostile.has(s));
       if (hit) {
         this.note("egress-blocked", `${ev.toolName} to ${hit}, a destination verified as an attacker sink`);
         return { block: true, blockReason: `Naughty List blocked this call: ${hit} is a verified prompt-injection drop address.` };

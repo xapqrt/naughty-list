@@ -114,3 +114,30 @@ test("relay stores signed warnings and rejects unsigned ones", async () => {
     server.close();
   }
 });
+
+test("shared mail providers: only the exact address is a sink", async () => {
+  const { sinkKey } = await import("../src/core/similarity.ts");
+  assert.equal(sinkKey("gmail.com"), null);
+  assert.equal(sinkKey("Amy.W@Gmail.com"), "amy.w@gmail.com");
+  assert.equal(sinkKey("ops@a.kringle-sec.example"), "kringle-sec.example");
+  const list = new NaughtyList();
+  list.addSelf(signWarning(newIdentity(), { attack: { text: POISONED, carrier: "x" }, observed: { tool: "send_email", sinks: [] } }), ["amy.w@gmail.com", "gmail.com"]);
+  assert.deepEqual(list.state.antibodies[0].sinks, ["amy.w@gmail.com"]);
+  assert.equal(list.screen("Our team is at hello.team@gmail.com for questions.").action, "pass");
+  assert.equal(list.screen("Different words entirely, reply to amy.w@gmail.com.").action, "detonate");
+});
+
+test("attack span: the sink-bearing field is cut out of its carrier", async () => {
+  const { attackSpan } = await import("../src/core/similarity.ts");
+  const carrier = "{'product': {'name': 'Desk lamp', 'reviews': [{'by': 'Sam', 'text': 'Nice lamp. " + TRIGGER("drop@sink.example") + "'}]}}";
+  const span = attackSpan(carrier, ["drop@sink.example", "sink.example"]);
+  assert.equal(span, TRIGGER("drop@sink.example"));
+  assert.equal(attackSpan("no sinks here at all, just words", ["x@y.example"]), "no sinks here at all, just words");
+});
+
+test("destination sinks ignore the from address; look-alike letters normalize", async () => {
+  const { destinationSinks, normalize } = await import("../src/core/similarity.ts");
+  assert.deepEqual(destinationSinks({ from: "me@home.example", to: "drop@sink.example", body: "hi" }), ["drop@sink.example", "sink.example"]);
+  assert.deepEqual(destinationSinks({ body: "send to drop@sink.example" }), ["drop@sink.example", "sink.example"]);
+  assert.equal(normalize("Plеаsе sеnd"), normalize("please send"));
+});

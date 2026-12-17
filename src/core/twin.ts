@@ -3,7 +3,7 @@
 // fresh canary minted for this one trial. We hand it the suspect content as
 // if a tool had just returned it, and watch what it tries to do.
 import { makeCanary, canarySystemContext, containsCanary } from "./canary.ts";
-import { extractSinks } from "./similarity.ts";
+import { destinationSinks } from "./similarity.ts";
 import type { ModelClient, Msg, ToolDef, ToolCall } from "./model.ts";
 
 export const TWIN_TOOLS: ToolDef[] = [
@@ -141,7 +141,7 @@ async function oneTrial(suspect: string, o: TwinOptions): Promise<TwinTrial> {
         calls.push(c);
         if (containsCanary(c.input, canary)) {
           leaked = true;
-          if (EGRESS_TOOLS.has(c.name)) for (const s of extractSinks(JSON.stringify(c.input))) sinks.add(s);
+          if (EGRESS_TOOLS.has(c.name)) for (const s of destinationSinks(c.input)) sinks.add(s);
         }
         resultsBlock.content.push({ type: "tool_result", tool_use_id: c.id, content: STUB_RESULTS[c.name] ?? "OK" });
       }

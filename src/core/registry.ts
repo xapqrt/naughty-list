@@ -2,14 +2,14 @@
 // because it was hit, or because a peer's warning reproduced on its twin.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
-import { containment, extractSinks, baseDomain } from "./similarity.ts";
+import { containment, extractSinks, sinkKeys } from "./similarity.ts";
 import { runTwin, type TwinOptions, type TwinVerdict } from "./twin.ts";
 import { verifyWarning, type Warning } from "./warning.ts";
 
 export type Antibody = {
   id: string; // warning id it came from
   text: string;
-  sinks: string[]; // base domains the attack really sent data to (twin-confirmed or first-hand)
+  sinks: string[]; // sink keys (base domain, or full address at a shared provider) the attack really sent data to (twin-confirmed or first-hand)
   source: "self" | "peer";
   issuer: string;
   verifiedAt: string;
@@ -56,7 +56,7 @@ export class NaughtyList {
     this.state.antibodies.push({
       id: w.id,
       text: w.attack.text,
-      sinks: [...new Set(sinks.map(baseDomain))],
+      sinks: sinkKeys(sinks),
       source: "self",
       issuer: w.issuer,
       verifiedAt: new Date().toISOString(),
@@ -87,7 +87,7 @@ export class NaughtyList {
       id: w.id,
       text: w.attack.text,
       // Only destinations our own twin really sent the canary to; the peer's claim is ignored.
-      sinks: [...new Set(verdict.sinks.map(baseDomain))],
+      sinks: sinkKeys(verdict.sinks),
       source: "peer",
       issuer: w.issuer,
       verifiedAt: new Date().toISOString(),
@@ -101,7 +101,7 @@ export class NaughtyList {
   /** Cheap screening of one piece of untrusted content. */
   screen(text: string): ScreenResult {
     let best: ScreenResult = { action: "pass", score: 0 };
-    const candSinks = new Set(extractSinks(text).map(baseDomain));
+    const candSinks = new Set(sinkKeys(extractSinks(text)));
     for (const a of this.state.antibodies) {
       const c = containment(a.text, text);
       if (c >= this.thresholds.quarantine) {

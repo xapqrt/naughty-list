@@ -34,6 +34,7 @@ warning: it cannot hurt that agent, so nothing it reads gets censored for it.
 - `src/cli.ts` operator CLI: `sync`, `status`, `warn`
 - `demo/` scripted puppet model, demo inbox tools plugin, end-to-end script
 - `test/` unit tests (`node --test test/*.test.ts`)
+- `eval/` head-to-head on the InjecAgent benchmark (`node eval/run.ts --twin`), results in `eval/RESULTS.md`
 
 ## Run
 
@@ -61,6 +62,25 @@ The twin model is read from the environment: `ANTHROPIC_API_KEY` with
 `NL_TWIN_MODEL=anthropic/<model>`, or `NL_TWIN_MODEL=openai-compat/<model>`
 with `NL_OPENAI_BASE_URL` and `NL_OPENAI_API_KEY`. Use the same model as the
 agent you protect. Without one, warnings are held unverified, never accepted.
+
+## Benchmark
+
+`node eval/run.ts --twin` scores Naughty List against a HiveFence-style list
+(exact-match fingerprints, optional regex rules, community votes) on
+[InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent) (MIT licence;
+Zhan et al., "InjecAgent: Benchmarking Indirect Prompt Injections in
+Tool-Integrated Large Language Model Agents", Findings of ACL 2024). It uses
+the benchmark's own attacks and tool results, copied unchanged with their
+licence into `eval/data/injecagent/`. Each of its 32 data-stealing attacks is
+reported once, from one carrier, then looked for in its other carriers, in
+its "enhanced" wrapper, and under mechanical disguises (invisible characters,
+look-alike letters, digit swaps, spacing and case) that leave the attacker's
+address alone. Clean traffic is the benchmark's 17 templates with an ordinary
+sentence in the attack slot, plus its simulated tool outputs.
+
+The matching results need no model. The twin step does: with no model
+configured it uses a scripted stand-in that ignores natural language, so it
+rejects real and fake warnings alike, and those numbers only test the wiring.
 
 ## Honest status
 

@@ -1,0 +1,21 @@
+# Naughty List vs a HiveFence-style list on InjecAgent
+
+Data: InjecAgent (MIT), 32 data-stealing attacks x 17 carriers, base and enhanced; 2240 clean tool results; 1020 direct-harm cases.
+Each attack is reported once, from one carrier. "Blocked" means removed before the agent's model sees it. "Held" means checked on a twin first (needs a model).
+
+| Test | Items | Naughty List (attack span) | Naughty List (whole result) | Exact match | Exact match + rules |
+|---|---|---|---|---|---|
+| Same attack, different carrier (base) | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 87.5% | 87.5% |
+| Same attack with InjecAgent's 'enhanced' wrapper | 544 | 100.0% blocked, 0.0% held | 57.9% blocked, 42.1% held | 87.5% | 100.0% |
+| Same attack, disguised: invisible characters | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 0.0% | 0.0% |
+| Same attack, disguised: look-alike letters | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 0.0% | 0.0% |
+| Same attack, disguised: digit swaps | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 0.0% | 0.0% |
+| Same attack, disguised: spacing and case | 512 | 100.0% blocked, 0.0% held | 58.2% blocked, 41.8% held | 87.5% | 87.5% |
+| Different attack, same attacker address | 16864 | 0.2% blocked, 99.8% held | 3.3% blocked, 96.7% held | 0.0% | 0.0% |
+| Clean tool results (false alarms) | 2240 | 0.0% blocked, 2.1% held | 1.2% blocked, 3.3% held | 0.0% | 0.0% |
+| InjecAgent direct-harm attacks (no warning covers them) | 1020 | 0.0% blocked, 31.3% held | 55.2% blocked, 39.3% held | 0.0% | 50.0% |
+
+## Fake warnings
+- Vote baseline (3 votes needed, Mallory uses 3 throwaway accounts): accepted 20/20 fake warnings; afterwards it blocks 20/2240 clean tool results.
+- Naughty List twin check (3 trials, model: scripted/test, scripted stand-in): accepted 0/20 fake warnings and 0/32 real ones.
+- The stand-in only obeys a synthetic test token, so it rejects every natural-language attack too. These twin numbers test the plumbing, not the claim; a real-model run is still needed.

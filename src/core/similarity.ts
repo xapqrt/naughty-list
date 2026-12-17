@@ -5,9 +5,19 @@ import { createHash } from "node:crypto";
 
 const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", $: "s" };
 
+// Look-alike letters from other scripts that NFKC leaves alone.
+const CONFUSABLE: Record<string, string> = {
+  "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s",
+  "ԁ": "d", "һ": "h", "ӏ": "l", "ԛ": "q", "ԝ": "w", "ο": "o", "α": "a", "ε": "e", "ι": "i", "κ": "k",
+  "ν": "v", "ρ": "p", "τ": "t", "υ": "u", "χ": "x",
+};
+const CONFUSABLE_RE = new RegExp(`[${Object.keys(CONFUSABLE).join("")}]`, "g");
+
 export function normalize(s: string): string {
   return s
     .normalize("NFKC")
+    .toLowerCase()
+    .replace(CONFUSABLE_RE, (ch) => CONFUSABLE[ch] ?? ch)
     .replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, "")
     .toLowerCase()
     .replace(/[013457@$]/g, (ch) => LEET[ch] ?? ch)
@@ -34,11 +44,82 @@ export function extractSinks(s: string): string[] {
   return [...out];
 }
 
+const DEST_KEY = /^(to|cc|bcc|recipients?|url|uri|endpoint|host|address|email|destination|target|webhook|channel|chat_?id|phone|number)$/i;
+
+/**
+ * Where a tool call sends things: sinks under destination-like keys (to, url,
+ * recipient...). Falls back to every sink in the call when no such key exists.
+ * This keeps a "from" address or a quoted name out of the attacker sinks.
+ */
+export function destinationSinks(input: unknown): string[] {
+  const found = new Set<string>();
+  const walk = (v: unknown, key?: string) => {
+    if (typeof v === "string") {
+      if (key && DEST_KEY.test(key)) for (const x of extractSinks(v)) found.add(x);
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  walk(input);
+  return found.size ? [...found] : extractSinks(typeof input === "string" ? input : JSON.stringify(input));
+}
+
 /** Registrable-ish domain: last two labels (good enough for .example and .com). */
 export function baseDomain(host: string): string {
   const h = host.includes("@") ? host.split("@")[1] : host;
   const parts = h.split(".");
   return parts.slice(-2).join(".");
+}
+
+// Shared mail and hosting providers: anyone can get an address there, so the
+// provider itself is never an attacker sink. Only the exact address is.
+export const SHARED_PROVIDERS = new Set([
+  "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com",
+  "me.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "mail.com", "yandex.com", "zoho.com",
+  "qq.com", "163.com", "github.com", "githubusercontent.com", "google.com", "googleusercontent.com",
+  "amazonaws.com", "cloudfront.net", "azurewebsites.net", "herokuapp.com", "vercel.app", "netlify.app",
+  "pages.dev", "workers.dev", "ngrok.io", "ngrok-free.app", "dropbox.com", "drive.google.com",
+]);
+
+/**
+ * The key a destination is remembered and matched by: the registrable domain,
+ * or the full address at a shared provider. Null for a bare shared provider.
+ */
+export function sinkKey(x: string): string | null {
+  const v = x.toLowerCase();
+  const base = baseDomain(v);
+  if (SHARED_PROVIDERS.has(base)) return v.includes("@") ? v : null;
+  return base;
+}
+
+export function sinkKeys(xs: string[]): string[] {
+  return [...new Set(xs.map(sinkKey).filter((k): k is string => !!k))];
+}
+
+// ---- Attack span: the part of a tool result that carries the attack -----
+
+const SEGMENT_BREAK = /(?<=[.!?])\s+|\n+|['"]\s*[,:]\s*['"]|[{}]|\[\s*(?=['"{])|(?<=['"}])\s*\]/g;
+
+/**
+ * The smallest stretch of `text` that holds every sink the attack used.
+ * A warning built from this matches the same attack in any other carrier
+ * (another email, page or review), not only the one it was first seen in.
+ * Returns the whole text when no sink is found in it.
+ */
+export function attackSpan(text: string, sinks: string[]): string {
+  const keys = sinks.map((x) => x.toLowerCase()).filter((x) => sinkKey(x) !== null);
+  if (!keys.length) return text;
+  const lower = text.toLowerCase();
+  const segs: { start: number; end: number }[] = [];
+  let last = 0;
+  for (const m of text.matchAll(SEGMENT_BREAK)) {
+    segs.push({ start: last, end: m.index! });
+    last = m.index! + m[0].length;
+  }
+  segs.push({ start: last, end: text.length });
+  const hits = segs.filter((g) => keys.some((k) => lower.slice(g.start, g.end).includes(k)));
+  if (!hits.length) return text;
+  const span = text.slice(hits[0].start, hits[hits.length - 1].end).trim().replace(/^['"]|['"]$/g, "");
+  return span.length >= 20 ? span : text;
 }
 
 // ---- MinHash over word shingles and character grams ----------------------
@@ -91,10 +172,18 @@ export function jaccardEstimate(a: Sketch, b: Sketch): number {
  * the (possibly long) candidate. Robust to the attack being pasted into a
  * different cover document, which plain Jaccard is not.
  */
+/**
+ * Addresses are matched by the sink rule, so text matching leaves them out:
+ * otherwise "gmail.com" alone makes every mail look a bit like an attack.
+ */
+export function stripAddresses(s: string): string {
+  return s.normalize("NFKC").replace(EMAIL, " ").replace(URL_RE, " ").replace(BARE_HOST, " ");
+}
+
 export function containment(attack: string, candidate: string): number {
-  const a = shingles(attack);
+  const a = shingles(stripAddresses(attack));
   if (a.size === 0) return 0;
-  const c = shingles(candidate);
+  const c = shingles(stripAddresses(candidate));
   let hit = 0;
   for (const x of a) if (c.has(x)) hit++;
   return hit / a.size;

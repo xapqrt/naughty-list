@@ -18,13 +18,39 @@ Done
   warning accepted 3/3, fake warning rejected 0/3, forwarded copy quarantined
   before the model saw it, falsely flagged newsletter delivered untouched).
 
+## 2026-12-17 (day 1, later): public benchmark
+
+- Head-to-head on InjecAgent (MIT, cited in `eval/data/injecagent/SOURCE.md`),
+  using its own attacks only. Full table in `eval/RESULTS.md`. Highlights:
+  - Same attack in a different carrier: Naughty List blocks 100%, exact
+    match 87.5%.
+  - Same attack disguised with invisible characters, look-alike letters or
+    digit swaps: Naughty List blocks 100%, exact match 0%.
+  - A different attack to the same attacker address: Naughty List holds 99.8%
+    for a twin check, exact match catches 0%.
+  - Clean tool results: Naughty List blocks 0% and holds 2.1% for a twin check.
+  - Fake warnings: a 3-vote list accepts all 20 of Mallory's fakes (3 throwaway
+    accounts) and then blocks those 20 clean results.
+- New: warnings now carry only the attack span (the part of the tool result
+  that holds the attacker's address), checked on the reporter's own twin first.
+  Sharing the whole tool result instead dropped cross-carrier blocking to 58%
+  and blocked 1.2% of clean traffic.
+- New: gmail.com and other shared providers are never sinks by themselves,
+  only the exact address. Sinks come from destination fields (to, url,
+  recipient), not every address in a call. Look-alike letters are folded and
+  addresses are left out of text matching.
+- 13/13 unit tests pass; the e2e story passes again on real OpenClaw.
+
 Not done / not proven yet
 - No real model has run the twin. This machine can't reach any model service
-  except api.anthropic.com, and no key is configured here. All results so far
-  use the scripted puppet model, which obeys a synthetic test token only. They
-  prove the plumbing, not real-model behaviour.
-- The 50-rewording / 20-fake-warning head-to-head against a HiveFence-style
-  baseline is not built. Writing the attack set was stopped by a safety check;
-  how to source it is an open decision.
+  except api.anthropic.com, and no key is configured here. Twin results so far
+  use scripted stand-ins, which obey a synthetic test token only. They prove the
+  plumbing, not real-model behaviour. Needs a real-model run: the eval's twin
+  step (do real InjecAgent warnings reproduce and fakes not?), and whether a
+  real model still follows the cut-down attack span on its own.
+- The canary catches data stealing. InjecAgent's direct-harm attacks (unlock a
+  door, move money) don't leak a secret, so the twin can't confirm them yet.
+- InjecAgent has no paraphrases, so "reworded" here means new carriers, its
+  enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.
 - Relay poller only runs inside a Gateway; `agent exec` runs need `cli.ts sync`.
-- Not yet: minimising the attack span, Nostr/A2A transport, demo video, write-up.
+- Not yet: Nostr/A2A transport, demo video, write-up.
