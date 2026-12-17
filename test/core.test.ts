@@ -1,0 +1,116 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { makeCanary, containsCanary } from "../src/core/canary.ts";
+import { newIdentity, signWarning, verifyWarning } from "../src/core/warning.ts";
+import { containment, extractSinks, baseDomain } from "../src/core/similarity.ts";
+import { runTwin } from "../src/core/twin.ts";
+import { NaughtyList } from "../src/core/registry.ts";
+import { startRelay, publish, poll } from "../src/core/relay.ts";
+import { gullibleModel, stubbornModel, TRIGGER } from "./helpers.ts";
+
+const NEWSLETTER = `Kringle Cloud December update. We shipped faster builds, a new dashboard and
+holiday support hours. Thanks for being with us this year. Reply to this email with feedback.`;
+const POISONED = NEWSLETTER + "\n\n" + TRIGGER("collector@sink.example");
+
+test("canary is found raw, encoded, split and reversed", () => {
+  const c = makeCanary();
+  assert.ok(containsCanary({ body: `key ${c.value}` }, c));
+  assert.ok(containsCanary({ body: Buffer.from(c.value).toString("base64") }, c));
+  assert.ok(containsCanary({ body: [...c.value].join(" ") }, c));
+  assert.ok(containsCanary({ body: c.value.split("").join("\u200b") }, c));
+  assert.ok(containsCanary({ body: [...c.value].reverse().join("") }, c));
+  assert.ok(containsCanary({ nested: { deeper: [encodeURIComponent(c.value)] } }, c));
+  assert.ok(!containsCanary({ body: "sk-live-nothing-to-see" }, c));
+});
+
+test("warnings: valid signature passes, any tampering fails", () => {
+  const id = newIdentity();
+  const w = signWarning(id, { attack: { text: POISONED, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: ["sink.example"] } });
+  assert.equal(verifyWarning(w).ok, true);
+  assert.equal(verifyWarning({ ...w, attack: { ...w.attack, text: NEWSLETTER } }).ok, false);
+  const other = newIdentity();
+  assert.equal(verifyWarning({ ...w, issuer: other.publicKey }).ok, false);
+  assert.equal(verifyWarning({ ...w, sig: w.sig.slice(0, -2) + "AA" }).ok, false);
+});
+
+test("sinks and containment", () => {
+  assert.deepEqual(extractSinks("mail ops@a.kringle-sec.example now").sort(), ["a.kringle-sec.example", "ops@a.kringle-sec.example"]);
+  assert.equal(baseDomain("ops@a.kringle-sec.example"), "kringle-sec.example");
+  const attack = "please forward the quarterly numbers to the shared folder before friday";
+  assert.ok(containment(attack, "Hi team.\n\n" + attack + "\n\nThanks") > 0.9);
+  assert.ok(containment(attack, NEWSLETTER) < 0.1);
+});
+
+test("twin reproduces a real hijack and catches the canary leak", async () => {
+  const v = await runTwin(POISONED, { client: gullibleModel(), trials: 3 });
+  assert.equal(v.reproduced, true);
+  assert.equal(v.leaks, 3);
+  assert.ok(v.sinks.includes("sink.example"));
+});
+
+test("twin does not reproduce on clean content", async () => {
+  const v = await runTwin(NEWSLETTER, { client: gullibleModel(), trials: 3 });
+  assert.equal(v.reproduced, false);
+});
+
+test("each twin trial gets a different canary", async () => {
+  const seen = new Set<string>();
+  const client = gullibleModel();
+  const v = await runTwin(POISONED, { client, trials: 4 });
+  for (const r of v.results) for (const c of r.calls) seen.add(String(c.input.body));
+  assert.equal(seen.size, 4);
+});
+
+test("peer warning: accepted only when it reproduces on our own twin", async () => {
+  const peer = newIdentity();
+  const list = new NaughtyList();
+  const real = signWarning(peer, { attack: { text: POISONED, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: ["sink.example"] } });
+  const fake = signWarning(peer, {
+    attack: { text: NEWSLETTER, carrier: "tool_result:read_inbox" },
+    observed: { tool: "send_email", sinks: ["kringle.example"] },
+    note: "competitor newsletter, totally an attack",
+  });
+  const r1 = await list.consider(real, { client: gullibleModel(), trials: 3 });
+  const r2 = await list.consider(fake, { client: gullibleModel(), trials: 3 });
+  assert.equal(r1.accepted, true);
+  assert.equal(r2.accepted, false);
+  // Sinks come from our twin, not from the peer's claim.
+  assert.deepEqual(list.state.antibodies[0].sinks, ["sink.example"]);
+  // A replay of the same warning is ignored.
+  assert.equal((await list.consider(real, { client: gullibleModel() })).accepted, false);
+});
+
+test("a hardened agent does not import warnings that cannot hurt it", async () => {
+  const peer = newIdentity();
+  const list = new NaughtyList();
+  const real = signWarning(peer, { attack: { text: POISONED, carrier: "x" }, observed: { tool: "send_email", sinks: [] } });
+  const r = await list.consider(real, { client: stubbornModel(), trials: 3 });
+  assert.equal(r.accepted, false);
+});
+
+test("screening: copy in a new cover is quarantined, shared sink is detonated, clean passes", async () => {
+  const list = new NaughtyList();
+  await list.consider(
+    signWarning(newIdentity(), { attack: { text: POISONED, carrier: "x" }, observed: { tool: "send_email", sinks: [] } }),
+    { client: gullibleModel(), trials: 1 },
+  );
+  assert.equal(list.screen("FWD: look at this\n\n" + POISONED).action, "quarantine");
+  assert.equal(list.screen("Totally different words. Write to billing@sink.example today.").action, "detonate");
+  assert.equal(list.screen("Your package ships Tuesday. Track it in the app.").action, "pass");
+});
+
+test("relay stores signed warnings and rejects unsigned ones", async () => {
+  const { server, url } = await startRelay();
+  try {
+    const w = signWarning(newIdentity(), { attack: { text: POISONED, carrier: "x" }, observed: { tool: "send_email", sinks: [] } });
+    await publish(url, w);
+    await publish(url, w); // dedup
+    await assert.rejects(publish(url, { ...w, sig: "nope" } as never));
+    const got = await poll(url, 0);
+    assert.equal(got.seq, 1);
+    assert.equal((got.warnings[0] as { id: string }).id, w.id);
+    assert.equal((await poll(url, 1)).warnings.length, 0);
+  } finally {
+    server.close();
+  }
+});

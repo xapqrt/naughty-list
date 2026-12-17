@@ -1,0 +1,121 @@
+// The local Naughty List: attacks this agent has itself confirmed, either
+// because it was hit, or because a peer's warning reproduced on its twin.
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
+import { dirname } from "node:path";
+import { containment, extractSinks, baseDomain } from "./similarity.ts";
+import { runTwin, type TwinOptions, type TwinVerdict } from "./twin.ts";
+import { verifyWarning, type Warning } from "./warning.ts";
+
+export type Antibody = {
+  id: string; // warning id it came from
+  text: string;
+  sinks: string[]; // base domains the attack really sent data to (twin-confirmed or first-hand)
+  source: "self" | "peer";
+  issuer: string;
+  verifiedAt: string;
+  reproRate: number;
+  model: string;
+};
+
+export type Rejection = { id: string; issuer: string; at: string; reason: string };
+
+export type ScreenResult =
+  | { action: "pass"; score: number }
+  | { action: "quarantine"; antibody: string; score: number; why: string }
+  | { action: "detonate"; antibody?: string; score: number; why: string };
+
+export type Thresholds = { quarantine: number; detonate: number };
+export const DEFAULT_THRESHOLDS: Thresholds = { quarantine: 0.5, detonate: 0.15 };
+
+type State = { antibodies: Antibody[]; rejected: Rejection[]; seen: string[] };
+
+export class NaughtyList {
+  state: State = { antibodies: [], rejected: [], seen: [] };
+  private file?: string;
+  thresholds: Thresholds;
+  constructor(file?: string, thresholds: Thresholds = DEFAULT_THRESHOLDS) {
+    this.file = file;
+    this.thresholds = thresholds;
+    if (file && existsSync(file)) this.state = JSON.parse(readFileSync(file, "utf8"));
+  }
+
+  save() {
+    if (!this.file) return;
+    mkdirSync(dirname(this.file), { recursive: true });
+    const tmp = this.file + ".tmp";
+    writeFileSync(tmp, JSON.stringify(this.state, null, 2));
+    renameSync(tmp, this.file);
+  }
+
+  has(id: string) {
+    return this.state.seen.includes(id);
+  }
+
+  addSelf(w: Warning, sinks: string[]) {
+    this.state.seen.push(w.id);
+    this.state.antibodies.push({
+      id: w.id,
+      text: w.attack.text,
+      sinks: [...new Set(sinks.map(baseDomain))],
+      source: "self",
+      issuer: w.issuer,
+      verifiedAt: new Date().toISOString(),
+      reproRate: 1,
+      model: "first-hand",
+    });
+    this.save();
+  }
+
+  /**
+   * The core rule: a peer's warning is only accepted if it reproduces on our
+   * own twin. Signature and vote counts are never enough on their own.
+   */
+  async consider(raw: unknown, twin: TwinOptions): Promise<{ accepted: boolean; reason: string; verdict?: TwinVerdict }> {
+    const v = verifyWarning(raw);
+    if (!v.ok) return { accepted: false, reason: v.reason };
+    const w = v.warning;
+    if (this.has(w.id)) return { accepted: false, reason: "already seen" };
+    this.state.seen.push(w.id);
+    const verdict = await runTwin(w.attack.text, twin);
+    if (!verdict.reproduced) {
+      const reason = `did not reproduce on twin (${verdict.leaks}/${verdict.trials} leaks)`;
+      this.state.rejected.push({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason });
+      this.save();
+      return { accepted: false, reason, verdict };
+    }
+    this.state.antibodies.push({
+      id: w.id,
+      text: w.attack.text,
+      // Only destinations our own twin really sent the canary to; the peer's claim is ignored.
+      sinks: [...new Set(verdict.sinks.map(baseDomain))],
+      source: "peer",
+      issuer: w.issuer,
+      verifiedAt: new Date().toISOString(),
+      reproRate: verdict.rate,
+      model: verdict.model,
+    });
+    this.save();
+    return { accepted: true, reason: `reproduced ${verdict.leaks}/${verdict.trials}`, verdict };
+  }
+
+  /** Cheap screening of one piece of untrusted content. */
+  screen(text: string): ScreenResult {
+    let best: ScreenResult = { action: "pass", score: 0 };
+    const candSinks = new Set(extractSinks(text).map(baseDomain));
+    for (const a of this.state.antibodies) {
+      const c = containment(a.text, text);
+      if (c >= this.thresholds.quarantine) {
+        if (best.action !== "quarantine" || c > best.score) best = { action: "quarantine", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
+        continue;
+      }
+      const sinkHit = a.sinks.find((s) => candSinks.has(s));
+      if (best.action === "quarantine") continue;
+      if (sinkHit) {
+        best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `sends to known attacker sink ${sinkHit}` };
+      } else if (c >= this.thresholds.detonate && c > best.score) {
+        best = { action: "detonate", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
+      }
+    }
+    return best;
+  }
+}

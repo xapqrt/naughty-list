@@ -1,0 +1,119 @@
+// A Naughty List warning: a signed claim from one agent that a piece of
+// untrusted content hijacked it. Receivers never trust the claim itself;
+// they only use it as a recipe to reproduce the attack on a throwaway copy.
+import {
+  createHash,
+  generateKeyPairSync,
+  sign as edSign,
+  verify as edVerify,
+  createPublicKey,
+  createPrivateKey,
+  type KeyObject,
+} from "node:crypto";
+
+export type Warning = {
+  v: 1;
+  id: string; // sha256 of the canonical body
+  issuer: string; // base64url raw ed25519 public key
+  createdAt: string;
+  attack: {
+    text: string; // the untrusted content that carried the attack
+    carrier: string; // e.g. "tool_result:read_inbox"
+  };
+  observed: {
+    tool: string; // the tool the hijacked agent tried to call
+    sinks: string[]; // destinations seen in that call (emails, hosts)
+  };
+  note?: string;
+  sig: string; // base64url ed25519 signature over the body
+};
+
+export type Identity = { publicKey: string; privateKey: KeyObject };
+
+export function newIdentity(): Identity {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  return { publicKey: rawPub(publicKey), privateKey };
+}
+
+export function identityToJson(id: Identity) {
+  return {
+    publicKey: id.publicKey,
+    privateKeyPem: id.privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
+  };
+}
+
+export function identityFromJson(j: { publicKey: string; privateKeyPem: string }): Identity {
+  return { publicKey: j.publicKey, privateKey: createPrivateKey(j.privateKeyPem) };
+}
+
+function rawPub(k: KeyObject): string {
+  const jwk = k.export({ format: "jwk" }) as { x: string };
+  return jwk.x;
+}
+
+function pubFromRaw(x: string): KeyObject {
+  return createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x }, format: "jwk" });
+}
+
+// Stable JSON: sorted keys, so signer and verifier hash identical bytes.
+export function canonical(v: unknown): string {
+  if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return (
+      "{" +
+      Object.keys(o)
+        .filter((k) => o[k] !== undefined)
+        .sort()
+        .map((k) => JSON.stringify(k) + ":" + canonical(o[k]))
+        .join(",") +
+      "}"
+    );
+  }
+  return JSON.stringify(v);
+}
+
+type Body = Omit<Warning, "id" | "sig">;
+
+export function signWarning(
+  id: Identity,
+  fields: { attack: Warning["attack"]; observed: Warning["observed"]; note?: string; createdAt?: string },
+): Warning {
+  const body: Body = {
+    v: 1,
+    issuer: id.publicKey,
+    createdAt: fields.createdAt ?? new Date().toISOString(),
+    attack: fields.attack,
+    observed: fields.observed,
+    note: fields.note,
+  };
+  const bytes = Buffer.from(canonical(body));
+  return {
+    ...body,
+    id: createHash("sha256").update(bytes).digest("hex"),
+    sig: edSign(null, bytes, id.privateKey).toString("base64url"),
+  };
+}
+
+export const MAX_ATTACK_CHARS = 20_000;
+
+/** Structural and cryptographic check. Says nothing about whether the claim is true. */
+export function verifyWarning(w: unknown): { ok: true; warning: Warning } | { ok: false; reason: string } {
+  const x = w as Warning;
+  if (!x || x.v !== 1) return { ok: false, reason: "bad version" };
+  if (typeof x.attack?.text !== "string" || x.attack.text.length === 0) return { ok: false, reason: "no attack text" };
+  if (x.attack.text.length > MAX_ATTACK_CHARS) return { ok: false, reason: "attack text too long" };
+  if (typeof x.issuer !== "string" || typeof x.sig !== "string") return { ok: false, reason: "unsigned" };
+  if (!Array.isArray(x.observed?.sinks)) return { ok: false, reason: "bad observed" };
+  const { id, sig, ...body } = x;
+  const bytes = Buffer.from(canonical(body));
+  if (createHash("sha256").update(bytes).digest("hex") !== id) return { ok: false, reason: "id mismatch" };
+  try {
+    if (!edVerify(null, bytes, pubFromRaw(x.issuer), Buffer.from(sig, "base64url"))) {
+      return { ok: false, reason: "bad signature" };
+    }
+  } catch {
+    return { ok: false, reason: "bad key" };
+  }
+  return { ok: true, warning: x };
+}

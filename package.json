@@ -1,0 +1,13 @@
+{
+  "name": "naughty-list",
+  "version": "0.1.0",
+  "description": "OpenClaw agents share prompt-injection warnings that only count once the attack reproduces on a throwaway copy of the receiving agent.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=24.16.0" },
+  "openclaw": { "extensions": ["./src/plugin/index.ts"] },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "relay": "node src/core/relay-server.ts"
+  }
+}
