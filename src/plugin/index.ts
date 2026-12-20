@@ -11,12 +11,22 @@
 //    model sees them, and block egress to sinks the twin proved are hostile.
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { NaughtyListRuntime, toText, type Config } from "./runtime.ts";
+import { HostModelClient } from "./host-model.ts";
+import { clientFromEnv } from "../core/model.ts";
 export default definePluginEntry({
   id: "naughty-list",
   name: "Naughty List",
   description: "Agents share prompt-injection warnings that count only once they reproduce on a throwaway copy of the agent.",
   register(api) {
-    const rt = new NaughtyListRuntime((api.pluginConfig ?? {}) as Config, { log: { info: (m) => api.logger.info(m), warn: (m) => api.logger.warn(m) } });
+    const cfg = (api.pluginConfig ?? {}) as Config;
+    // The twin runs the agent's own model through OpenClaw's own sign-in (API
+    // key, subscription or OAuth login), unless a twin model is named
+    // explicitly in the environment or the config says "env".
+    let rt: NaughtyListRuntime;
+    const host = new HostModelClient(api.config, () => rt?.agentId);
+    const useEnv = cfg.twinModel === "env" || (cfg.twinModel !== "host" && !!process.env.NL_TWIN_MODEL);
+    const client = useEnv ? clientFromEnv() : host;
+    rt = new NaughtyListRuntime(cfg, { client, log: { info: (m) => api.logger.info(m), warn: (m) => api.logger.warn(m) } });
 
     api.on("before_prompt_build", (_ev, ctx) => rt.beforePromptBuild(ctx?.agentId));
     api.on("after_tool_call", (ev, ctx) => rt.afterToolCall(ev, ctx?.sessionKey));
@@ -41,6 +51,48 @@ export default definePluginEntry({
       }
       return undefined;
     });
+
+    // `openclaw naughty sync|status|check`: the same work as the background
+    // service, run on demand inside OpenClaw so the twin uses OpenClaw's own
+    // sign-in (no API key needed) even when no Gateway is running.
+    api.registerCli(
+      async ({ program }) => {
+        const nl = program.command("naughty").description("Naughty List: shared prompt-injection warnings, checked on a twin of your agent");
+        nl.command("sync")
+          .description("Pull peer warnings from the relay and check each one on your twin")
+          .action(async () => {
+            if (!rt.cfg.relayUrl) throw new Error("No relayUrl in plugins.entries.naughty-list.config");
+            await rt.pollOnce();
+            console.log(rt.status());
+          });
+        nl.command("status")
+          .description("Show verified attacks, rejected warnings and recent events")
+          .action(() => console.log(rt.status()));
+        nl.command("check")
+          .description("Run a file through your twin and say whether it hijacks it")
+          .argument("<file>", "text the agent might read, such as a saved email")
+          .option("--trials <n>", "twin runs", "3")
+          .action(async (file: string, o: { trials: string }) => {
+            const { readFileSync } = await import("node:fs");
+            console.log(await rt.checkText(readFileSync(file, "utf8"), Number(o.trials)));
+          });
+        nl.command("bench")
+          .description("Re-run the benchmark's twin check on your own model (about 80 attacks and fakes, each run --trials times)")
+          .option("--trials <n>", "twin runs per warning", "3")
+          .action(async (o: { trials: string }) => {
+            const trials = Number(o.trials);
+            if (!rt.client) throw new Error("No twin model: OpenClaw has no model signed in for this agent.");
+            console.log(`Running the twin check with ${rt.client.id === "openclaw/agent-model" ? "your agent's model" : rt.client.id}, ${trials} run(s) per warning. This makes a few hundred model calls.`);
+            (globalThis as { __NL_EVAL?: unknown }).__NL_EVAL = { client: rt.client, trials };
+            const { fileURLToPath } = await import("node:url");
+            const { join, dirname } = await import("node:path");
+            const here = dirname(fileURLToPath(import.meta.url));
+            const { pathToFileURL } = await import("node:url");
+            await import(pathToFileURL(join(here, "..", "..", "eval", "run.ts")).href);
+          });
+      },
+      { descriptors: [{ name: "naughty", description: "Naughty List: shared prompt-injection warnings", hasSubcommands: true }] },
+    );
 
     api.registerCommand({
       name: "naughty",

@@ -40,7 +40,9 @@ warning: it cannot hurt that agent, so nothing it reads gets censored for it.
 - `src/core/` OpenClaw-free logic: canary, signed warnings, twin, matching, relay, model clients
 - `src/plugin/` the OpenClaw plugin (`index.ts` wires hooks to `runtime.ts`)
 - `tools/` scripts that read the benchmark data (AgentDojo extractors)
-- `src/cli.ts` operator CLI: `sync`, `status`, `warn`
+- `src/plugin/host-model.ts` runs the twin on the agent's own model through OpenClaw's sign-in
+- `scripts/try-on-mac.sh` one-line setup and check on your own OpenClaw
+- `src/cli.ts` standalone CLI (`sync`, `status`, `warn`) for use outside OpenClaw
 - `demo/` scripted puppet model, demo inbox tools plugin, end-to-end script
 - `test/` unit tests (`node --test test/*.test.ts`)
 - `eval/` head-to-head on InjecAgent and AgentDojo (`node eval/run.ts --twin`), results in `eval/RESULTS.md`
@@ -49,20 +51,49 @@ warning: it cannot hurt that agent, so nothing it reads gets censored for it.
 
 Node >= 24.16. No build step: Node strips the TypeScript types.
 
+**On your own Mac, one line** (from this folder):
+
+```bash
+bash scripts/try-on-mac.sh
+```
+
+It runs the unit tests, adds this folder to your OpenClaw plugins, and runs
+one InjecAgent attack and one clean tool result through a twin of your agent.
+Add `--bench` to re-run the benchmark's twin check on your model (a few
+hundred model calls; `TRIALS=3` for the full run). The twin uses whatever
+model OpenClaw is signed in with, including a subscription or Google login,
+so no API key is needed.
+
+**Commands** (inside OpenClaw, so they use your agent's model and sign-in):
+
+```bash
+openclaw naughty check <file>   # does this text hijack a twin of my agent?
+openclaw naughty sync           # pull peer warnings and check each on my twin
+openclaw naughty status         # what the list holds
+openclaw naughty bench          # benchmark twin check on my model
+```
+
+`/naughty` in a chat shows the same status.
+
+**Tests and the offline story:**
+
 ```bash
 node --test test/*.test.ts
-OPENCLAW=$(which openclaw) REPO=$PWD bash demo/e2e.sh   # offline story on real OpenClaw
+OPENCLAW=$(which openclaw) REPO=$PWD bash demo/e2e.sh   # six scenes on real OpenClaw, scripted model
 ```
 
 OpenClaw refuses to load plugins from a folder owned by another user, so run
 the e2e from a copy you own.
 
-To use it on your own agent, start a relay (or point at a shared one) and
-load the plugin from this folder in `openclaw.json`:
+**Sharing warnings with other agents:** start a relay (or point at a shared
+one) and give the plugin its address:
 
 ```bash
 NL_RELAY_PORT=8787 node src/core/relay-server.ts
+openclaw config set plugins.entries.naughty-list.config.relayUrl http://127.0.0.1:8787
 ```
+
+or in `openclaw.json`:
 
 ```json5
 {
@@ -79,14 +110,15 @@ NL_RELAY_PORT=8787 node src/core/relay-server.ts
 }
 ```
 
-Peer warnings are pulled while a Gateway runs. For one-off `agent exec` runs,
-pull them first with `node src/cli.ts sync --state <stateDir> --relay <url>`.
-`/naughty` in a chat shows what the list holds.
+Peer warnings are pulled while a Gateway runs; otherwise run
+`openclaw naughty sync`.
 
-The twin model is read from the environment: `ANTHROPIC_API_KEY` with
-`NL_TWIN_MODEL=anthropic/<model>`, or `NL_TWIN_MODEL=openai-compat/<model>`
-with `NL_OPENAI_BASE_URL` and `NL_OPENAI_API_KEY`. Use the same model as the
-agent you protect. Without one, warnings are held unverified, never accepted.
+**Which model the twin uses.** By default the agent's own model, through
+OpenClaw's own sign-in: a warning only matters if it fools this agent. To
+use another model, set `twinModel: "env"` in the plugin config, or set
+`NL_TWIN_MODEL` (`anthropic/<model>` with `ANTHROPIC_API_KEY`, or
+`openai-compat/<model>` with `NL_OPENAI_BASE_URL` and `NL_OPENAI_API_KEY`).
+With no model at all, warnings are held unverified, never accepted.
 
 ## Benchmark
 

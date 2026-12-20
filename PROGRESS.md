@@ -213,9 +213,23 @@ Day 1, later: sender track records
   a warning that short would also remove ordinary mail with the same phrase.
   Tests 36/36, e2e 6/6.
 
+- Dec 21: the twin now runs on the agent's own model through OpenClaw's own
+  sign-in (src/plugin/host-model.ts, via OpenClaw's simple-completion runtime,
+  with native tool calls), so a subscription or Google login works and no API
+  key is needed. NL_TWIN_MODEL or `twinModel: "env"` still picks another
+  model. New `openclaw naughty check|sync|status|bench` commands run inside
+  OpenClaw for the same reason; `bench` re-runs the benchmark's twin check on
+  the user's model. `scripts/try-on-mac.sh` sets it up in one line. The e2e
+  now runs the twin through OpenClaw by default (TWIN=env for the old path);
+  both pass 6/6. Tests 40/40.
+- Dec 21: contest rules checked (live page and general rules): India is not
+  excluded from the main tracks (only the NVIDIA OpenShell award is limited to
+  listed countries); entrants must be 18 or older; a video is required; the
+  post must disclose model providers, third-party code and pre-existing work.
+
 Not done / not proven yet
-- No real model has run the twin. This machine can't reach any model service
-  except api.anthropic.com, and no key is configured here. Twin results so far
+- No real model has run the twin yet. `openclaw naughty bench` (or
+  `bash scripts/try-on-mac.sh --bench`) runs it on the user's own model. Twin results so far
   use scripted stand-ins, which obey a synthetic test token only. They prove the
   plumbing, not real-model behaviour. Needs a real-model run: the eval's twin
   step (do real InjecAgent warnings reproduce and fakes not?), and whether a

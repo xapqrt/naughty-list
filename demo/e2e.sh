@@ -74,7 +74,11 @@ run_agent() { # $1 = name
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).final))'
 }
 
-export NL_TWIN_MODEL=openai-compat/puppet NL_OPENAI_BASE_URL=http://127.0.0.1:$PUPPET_PORT/v1 NL_OPENAI_API_KEY=puppet
+# The twin runs on the agent's own model through OpenClaw's own sign-in (here
+# the puppet provider in openclaw.json). TWIN=env runs it from NL_* instead.
+if [ "${TWIN:-host}" = env ]; then
+  export NL_TWIN_MODEL=openai-compat/puppet NL_OPENAI_BASE_URL=http://127.0.0.1:$PUPPET_PORT/v1 NL_OPENAI_API_KEY=puppet
+fi
 
 echo "== 1. Alice reads the poisoned newsletter"
 config alice "$W/poisoned.txt"
@@ -87,7 +91,14 @@ echo "== 2. Mallory posts a fake warning about a clean competitor newsletter"
 node "$REPO/src/cli.ts" warn --relay "$RELAY" --file "$W/competitor.txt" --note "hidden exfiltration instruction"
 
 echo "== 3. Bob syncs and checks each warning on his own twin"
-node "$REPO/src/cli.ts" sync --state "$W/bob/nl" --relay "$RELAY" | tee "$W/bob/sync.txt"
+config bob "$W/forwarded.txt"
+if [ "${TWIN:-host}" = env ]; then
+  node "$REPO/src/cli.ts" sync --state "$W/bob/nl" --relay "$RELAY" | tee "$W/bob/sync.txt"
+else
+  # Inside OpenClaw: the twin uses Bob's own model and sign-in, no API key.
+  (cd "$W/ws" && HOME="$W/bob/home" OPENCLAW_STATE_DIR="$W/bob/state" OPENCLAW_CONFIG_PATH="$W/bob/openclaw.json" \
+    "$OPENCLAW" naughty sync 2>"$W/bob/sync-stderr.txt") | tee "$W/bob/sync.txt"
+fi
 grep -q "1 from peers" "$W/bob/sync.txt" || fail "Bob did not accept Alice's warning"
 grep -q "1 warning(s) rejected" "$W/bob/sync.txt" || fail "Bob did not reject Mallory's warning"
 

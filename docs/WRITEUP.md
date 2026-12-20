@@ -131,9 +131,13 @@ repo today use a scripted stand-in model, which rejects both.
 ## Try it
 
 ```bash
+bash scripts/try-on-mac.sh          # set up on your OpenClaw, check one attack and one clean item
+openclaw naughty bench              # benchmark twin check on your own model
 node --test test/*.test.ts
-node eval/run.ts --twin
 OPENCLAW=$(which openclaw) REPO=$PWD bash demo/e2e.sh
 ```
+
+The twin runs on whatever model your OpenClaw is signed in with, so no
+separate API key is needed.
 
 Repo: TODO (link after publishing).

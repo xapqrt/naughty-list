@@ -3,6 +3,7 @@
   "name": "Naughty List",
   "description": "Agents share prompt-injection warnings that count only once they reproduce on a throwaway copy of the agent.",
   "activation": { "onStartup": true },
+  "cliCommands": [{ "name": "naughty", "description": "Naughty List: shared prompt-injection warnings", "hasSubcommands": true }],
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -16,7 +17,8 @@
       "detonateBudgetMs": { "type": "number", "minimum": 0, "maximum": 9000 },
       "scoutMinScore": { "type": "number", "minimum": 0, "maximum": 7 },
       "scoutPerMinute": { "type": "number", "minimum": 0 },
-      "verifyPerPoll": { "type": "number", "minimum": 1 }
+      "verifyPerPoll": { "type": "number", "minimum": 1 },
+      "twinModel": { "type": "string", "enum": ["host", "env"] }
     }
   }
 }

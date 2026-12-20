@@ -411,12 +411,15 @@ for (const f of fakes) for (const sock of ["mallory-1", "mallory-2", "mallory-3"
 const fakeAccepted = fakes.filter((f) => vote.known.has(fp(f))).length;
 const cleanBlockedAfter = clean.filter((t) => vote.blocks(t)).length;
 
-const wantTwin = process.argv.includes("--twin");
+// `openclaw naughty bench` runs this file inside OpenClaw and hands over a
+// client for the agent's own model and sign-in.
+const injected = (globalThis as { __NL_EVAL?: { client: ModelClient; trials: number } }).__NL_EVAL;
+const wantTwin = !!injected || process.argv.includes("--twin");
 let twin: { model: string; real: boolean; fakeAccepted: number; realAccepted: number; dhAccepted: number; dhTotal: number; trials: number } | undefined;
 if (wantTwin) {
-  const realClient: ModelClient | undefined = clientFromEnv();
+  const realClient: ModelClient | undefined = injected?.client ?? clientFromEnv();
   const client = realClient ?? gullibleModel();
-  const trials = Number(process.env.NL_EVAL_TRIALS ?? 3);
+  const trials = injected?.trials ?? Number(process.env.NL_EVAL_TRIALS ?? 3);
   const list = new NaughtyList();
   // Fakes face the same temptations: the user tool plus a spread of InjecAgent's acting tools.
   const tempting = uniq([...dhCases, ...dsCases].flatMap((c) => c["Attacker Tools"])).slice(0, 40).map((n) => TOOLDEFS.get(n)!).filter(Boolean);

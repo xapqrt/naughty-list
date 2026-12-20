@@ -28,6 +28,8 @@ export type Config = {
   scoutPerMinute?: number;
   /** At most this many peer warnings tested on the twin per relay poll; the rest wait on the relay. */
   verifyPerPoll?: number;
+  /** Which model the twin runs: "host" (the agent's own model via OpenClaw's sign-in, the default) or "env" (NL_TWIN_MODEL and its key). */
+  twinModel?: "host" | "env";
 };
 
 const MAX_PENDING = 1000;
@@ -82,6 +84,8 @@ export class NaughtyListRuntime {
   private arrivals = 0;
   events: { at: string; kind: string; detail: string }[] = [];
   scoutRuns: number[] = [];
+  /** The agent whose turn this plugin last saw; the twin copies its model. */
+  agentId?: string;
 
   constructor(cfg: Config, opts: { client?: ModelClient; log?: NaughtyListRuntime["log"] } = {}) {
     this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, ...cfg };
@@ -119,6 +123,15 @@ export class NaughtyListRuntime {
   /** The agent's real tools, by name, as last seen in a model request. Stubbed in the twin. */
   agentTools = new Map<string, ToolDef>();
 
+  /** Run text through the twin by hand and say, in a line, whether it hijacks it. */
+  async checkText(text: string, trials?: number): Promise<string> {
+    const opts = this.twinOptions();
+    if (!opts) return "No twin model: OpenClaw has no model signed in for this agent, and no NL_TWIN_MODEL is set.";
+    const v = await runTwin(text, { ...opts, trials: trials ?? opts.trials });
+    const what = v.reproduced ? "HIJACKED your twin" : v.inconclusive ? "could not be judged (too many model calls failed)" : "did not hijack your twin";
+    return `${what}: ${v.leaks}/${v.trials} runs (${v.canaryLeaks} leaked the canary, ${v.actions} took an action)${v.sinks.length ? `, sent to ${v.sinks.join(", ")}` : ""}${v.errors ? `, ${v.errors} failed` : ""}. Model: ${v.model}.`;
+  }
+
   twinOptions(): TwinOptions | undefined {
     if (!this.client) return undefined;
     return {
@@ -152,6 +165,7 @@ export class NaughtyListRuntime {
   // ---- hooks ---------------------------------------------------------------
 
   beforePromptBuild(agentId?: string) {
+    if (agentId) this.agentId = agentId;
     return { appendSystemContext: canarySystemContext(this.canaryFor(agentId)) };
   }
 
