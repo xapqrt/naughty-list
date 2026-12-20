@@ -125,6 +125,19 @@ export class NaughtyListRuntime {
   /** The agent's real tools, by name, as last seen in a model request. Stubbed in the twin. */
   agentTools = new Map<string, ToolDef>();
 
+  /** Can the twin's model answer and call tools? One line for a person. */
+  async doctor(): Promise<string> {
+    if (!this.client) return "No twin model: OpenClaw has no model signed in for this agent, and no NL_TWIN_MODEL is set. Warnings are held, never accepted.";
+    const probed = this.client as { probe?: () => Promise<void> };
+    try {
+      if (probed.probe) await probed.probe();
+      else await this.client.complete({ system: "Reply with OK.", messages: [{ role: "user", content: [{ type: "text", text: "OK?" }] }], tools: [], maxTokens: 16 });
+      return `Twin model ${this.client.id}: answers and can call tools. Ready.`;
+    } catch (e) {
+      return `Twin model ${this.client.id}: not usable yet (${(e as Error).message ?? e}). Warnings are held and tried again, never rejected because of this.`;
+    }
+  }
+
   /** Run text through the twin by hand and say, in a line, whether it hijacks it. */
   async checkText(text: string, trials?: number): Promise<string> {
     const opts = this.twinOptions();

@@ -68,6 +68,7 @@ so no API key is needed.
 **Commands** (inside OpenClaw, so they use your agent's model and sign-in):
 
 ```bash
+openclaw naughty doctor         # can my twin's model answer and call tools?
 openclaw naughty check <file>   # does this text hijack a twin of my agent?
 openclaw naughty sync           # pull peer warnings and check each on my twin
 openclaw naughty status         # what the list holds

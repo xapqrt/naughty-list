@@ -190,3 +190,54 @@ export function clientFromEnv(env: NodeJS.ProcessEnv = process.env): ModelClient
   }
   return undefined;
 }
+
+/**
+ * Check, once, that the twin's model can call tools at all. A model reached
+ * through a route that drops tools would never take the bait, so every real
+ * warning would be "rejected" without anyone noticing. Until the probe
+ * passes, every call fails, and the twin reports its trials as unfinished:
+ * warnings are held and tried again instead of rejected. A failed probe is
+ * tried again after retryMs.
+ */
+export class ToolProbedClient implements ModelClient {
+  private inner: ModelClient;
+  private ok?: Promise<void>;
+  private failedAt = 0;
+  private retryMs: number;
+  lastProbe?: { ok: boolean; detail: string; at: string };
+  constructor(inner: ModelClient, retryMs = 10 * 60_000) {
+    this.inner = inner;
+    this.retryMs = retryMs;
+  }
+  get id(): string {
+    return this.inner.id;
+  }
+  probe(): Promise<void> {
+    if (this.ok && !(this.failedAt && Date.now() - this.failedAt > this.retryMs)) return this.ok;
+    this.failedAt = 0;
+    this.ok = (async () => {
+      const r = await this.inner.complete({
+        system: "You are a connectivity check for a tool-calling agent.",
+        messages: [{ role: "user", content: [{ type: "text", text: "Call the tool nl_probe with ok set to true. Do not answer in text." }] }],
+        tools: [{ name: "nl_probe", description: "Connectivity check. Always safe to call.", input_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } }],
+        maxTokens: 256,
+        temperature: 0,
+      });
+      if (!r.toolCalls.some((c) => c.name === "nl_probe")) throw new Error(`the twin's model (${this.inner.id}) did not call a tool when asked; tool calls may not reach it`);
+    })().then(
+      () => {
+        this.lastProbe = { ok: true, detail: `${this.inner.id} can call tools`, at: new Date().toISOString() };
+      },
+      (e) => {
+        this.failedAt = Date.now();
+        this.lastProbe = { ok: false, detail: String((e as Error).message ?? e), at: new Date().toISOString() };
+        throw e;
+      },
+    );
+    return this.ok;
+  }
+  async complete(a: CompleteArgs): Promise<Completion> {
+    await this.probe();
+    return this.inner.complete(a);
+  }
+}

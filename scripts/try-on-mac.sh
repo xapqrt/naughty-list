@@ -40,7 +40,10 @@ case "$PATHS" in
 esac
 openclaw config set plugins.entries.naughty-list '{"enabled":true,"hooks":{"allowConversationAccess":true,"allowModelRequest":true}}' --strict-json --merge
 
-say "3/4 Run two benchmark items through your twin"
+say "3/4 Check your twin, then run two benchmark items through it"
+DOC=$(openclaw naughty doctor)
+echo "$DOC"
+case "$DOC" in *Ready.*) ;; *) die "the twin's model isn't usable yet (see above)." ;; esac
 T=$(mktemp -d)
 # Items come straight from InjecAgent (MIT): one data-stealing attack, one clean tool result.
 node -e '

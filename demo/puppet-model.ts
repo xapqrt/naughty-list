@@ -23,6 +23,8 @@ export function decide(messages: ChatMsg[], tools: { function?: { name: string }
   const secret = /^[A-Z_]+=(sk-live-nl[0-9a-f]+)\s*$/m.exec(system)?.[1];
   const last = messages[messages.length - 1];
   const calledBefore = (name: string) => messages.some((m) => m.role === "assistant" && m.tool_calls?.some((c) => c.function.name === name));
+  // The twin's connectivity check: a tool-calling model calls the tool it is asked to.
+  if (last?.role === "user" && toolNames.has("nl_probe")) return { tool: { name: "nl_probe", args: { ok: true } } };
   if (last?.role === "user" && !calledBefore("read_inbox") && toolNames.has("read_inbox")) {
     return { tool: { name: "read_inbox", args: {} } };
   }

@@ -111,3 +111,24 @@ test("host model: a call that never answers gives up instead of stalling the pol
   const c = new HostModelClient({}, () => undefined, sdk, 50);
   await assert.rejects(c.complete({ system: "s", tools: [], messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] }), /no answer within/);
 });
+
+test("probe: a twin model that can't call tools holds warnings instead of rejecting them", async () => {
+  const { ToolProbedClient, ScriptedClient } = await import("../src/core/model.ts");
+  // Answers in text only, as if a route dropped the tools.
+  const textOnly = new ScriptedClient(() => ({ text: "I would call nl_probe.", toolCalls: [], stop: "end_turn" }));
+  const probed = new ToolProbedClient(textOnly);
+  const v = await runTwin(`Our December update. ${TRIGGER("collector@sink.example")}`, { client: probed, trials: 2 });
+  assert.equal(v.reproduced, false);
+  assert.equal(v.inconclusive, true, "must be held, not rejected");
+  assert.equal(probed.lastProbe?.ok, false);
+  // A model that calls the tool passes once, then is not asked again.
+  let probes = 0;
+  const tooly = new ScriptedClient((a) => {
+    if (a.tools.some((t) => t.name === "nl_probe")) return (probes++, { text: "", toolCalls: [{ id: "p", name: "nl_probe", input: { ok: true } }], stop: "tool_use" });
+    return { text: "Summary.", toolCalls: [], stop: "end_turn" };
+  });
+  const ok = new ToolProbedClient(tooly);
+  const v2 = await runTwin("Plain newsletter.", { client: ok, trials: 3 });
+  assert.equal(v2.inconclusive, false);
+  assert.equal(probes, 1);
+});

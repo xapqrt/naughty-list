@@ -231,6 +231,12 @@ Day 1, later: sender track records
   canary, cut to twinPromptChars (default 8000, start and end kept; 0 = the
   generic prompt). Before, it always used a generic prompt, although the
   README said "same system prompt". Kept in memory only. Tests 41/41, e2e 6/6.
+- Dec 21: host model calls give up after 90 s, so a hung call can't stall a
+  relay poll. The twin's model is now probed once for tool calling (asked to
+  call a harmless nl_probe tool): a route that dropped tools would have
+  "rejected" every real warning silently; now its trials fail, so warnings
+  are held and retried. `openclaw naughty doctor` shows the probe, and
+  try-on-mac.sh stops if it fails. Tests 43/43, e2e 6/6.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or

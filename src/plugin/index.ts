@@ -12,7 +12,7 @@
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { NaughtyListRuntime, toText, type Config } from "./runtime.ts";
 import { HostModelClient } from "./host-model.ts";
-import { clientFromEnv } from "../core/model.ts";
+import { clientFromEnv, ToolProbedClient } from "../core/model.ts";
 export default definePluginEntry({
   id: "naughty-list",
   name: "Naughty List",
@@ -25,7 +25,8 @@ export default definePluginEntry({
     let rt: NaughtyListRuntime;
     const host = new HostModelClient(api.config, () => rt?.agentId);
     const useEnv = cfg.twinModel === "env" || (cfg.twinModel !== "host" && !!process.env.NL_TWIN_MODEL);
-    const client = useEnv ? clientFromEnv() : host;
+    const picked = useEnv ? clientFromEnv() : host;
+    const client = picked && new ToolProbedClient(picked);
     rt = new NaughtyListRuntime(cfg, { client, log: { info: (m) => api.logger.info(m), warn: (m) => api.logger.warn(m) } });
 
     api.on("before_prompt_build", (_ev, ctx) => rt.beforePromptBuild(ctx?.agentId));
@@ -66,6 +67,9 @@ export default definePluginEntry({
             await rt.pollOnce();
             console.log(rt.status());
           });
+        nl.command("doctor")
+          .description("Check that the twin's model answers and can call tools")
+          .action(async () => console.log(await rt.doctor()));
         nl.command("status")
           .description("Show verified attacks, rejected warnings and recent events")
           .action(() => console.log(rt.status()));
