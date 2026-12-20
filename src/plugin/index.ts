@@ -41,6 +41,7 @@ export default definePluginEntry({
     api.on("before_model_request", async (ev) => {
       try {
         rt.rememberTools((ev as { payload: unknown }).payload);
+        rt.rememberSystemPrompt((ev as { payload: unknown }).payload);
         const { payload, changed } = await rt.gatePayload((ev as { payload: unknown }).payload);
         if (changed > 0) {
           rt.note("quarantined", `${changed} item(s) removed from a model request`);

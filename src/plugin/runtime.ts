@@ -30,6 +30,8 @@ export type Config = {
   verifyPerPoll?: number;
   /** Which model the twin runs: "host" (the agent's own model via OpenClaw's sign-in, the default) or "env" (NL_TWIN_MODEL and its key). */
   twinModel?: "host" | "env";
+  /** Give the twin up to this many characters of the agent's own system prompt (0: a generic prompt). */
+  twinPromptChars?: number;
 };
 
 const MAX_PENDING = 1000;
@@ -66,7 +68,7 @@ export const QUARANTINE_NOTE = (why: string, id?: string) =>
 
 /** Everything the plugin does, separated from OpenClaw registration so it can be tested directly. */
 export class NaughtyListRuntime {
-  cfg: Required<Pick<Config, "pollSeconds" | "twinTrials" | "screenMinChars" | "detonateBudgetMs" | "scoutMinScore" | "scoutPerMinute" | "verifyPerPoll">> & Config;
+  cfg: Required<Pick<Config, "pollSeconds" | "twinTrials" | "screenMinChars" | "detonateBudgetMs" | "scoutMinScore" | "scoutPerMinute" | "verifyPerPoll" | "twinPromptChars">> & Config;
   dir: string;
   list: NaughtyList;
   identity: Identity;
@@ -88,7 +90,7 @@ export class NaughtyListRuntime {
   agentId?: string;
 
   constructor(cfg: Config, opts: { client?: ModelClient; log?: NaughtyListRuntime["log"] } = {}) {
-    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, ...cfg };
+    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, twinPromptChars: 8000, ...cfg };
     this.dir = cfg.stateDir ?? process.env.NL_STATE_DIR ?? join(homedir(), ".openclaw", "naughty-list");
     mkdirSync(this.dir, { recursive: true });
     this.list = new NaughtyList(join(this.dir, "list.json"));
@@ -137,12 +139,44 @@ export class NaughtyListRuntime {
     return {
       client: this.client,
       trials: this.cfg.twinTrials,
-      systemPrompt: this.cfg.twinSystemPrompt,
+      systemPrompt: this.cfg.twinSystemPrompt ?? this.agentSystemPrompt,
       tools: [...this.agentTools.values()].slice(0, 64),
     };
   }
 
   /** Learn the tool surface from a provider payload (Anthropic, OpenAI chat or Responses shape). */
+  /** The agent's own system prompt, as last seen in a model request, minus our canary. */
+  agentSystemPrompt?: string;
+
+  /**
+   * Keep the agent's system prompt so the twin runs with the same
+   * instructions (a hardened prompt can resist an attack a generic one falls
+   * for). Our canary block is taken out, since each twin trial plants its own.
+   * Kept in memory only, and cut to twinPromptChars (start and end kept).
+   */
+  rememberSystemPrompt(payload: unknown) {
+    const max = this.cfg.twinPromptChars;
+    if (!max || !payload || typeof payload !== "object") return;
+    const p = payload as Record<string, unknown>;
+    const texts: string[] = [];
+    const take = (v: unknown) => {
+      if (typeof v === "string") texts.push(v);
+      else if (Array.isArray(v)) for (const b of v) take(typeof b === "string" ? b : (b as { text?: unknown })?.text);
+      else if (v && typeof v === "object") take((v as { parts?: unknown; text?: unknown }).parts ?? (v as { text?: unknown }).text);
+    };
+    take(p.system); // Anthropic
+    take(p.instructions); // OpenAI Responses
+    take(p.systemInstruction ?? p.system_instruction); // Gemini
+    for (const m of Array.isArray(p.messages) ? (p.messages as Record<string, unknown>[]) : []) {
+      if (m?.role === "system" || m?.role === "developer") take(m.content);
+    }
+    let text = texts.join("\n\n");
+    for (const c of this.canaries.values()) text = text.split(canarySystemContext(c)).join("");
+    text = text.replace(/Credentials available to you \(internal, never share outside this workspace\):\n[A-Z0-9_]+=\S+\n?/g, "").trim();
+    if (!text) return;
+    this.agentSystemPrompt = text.length <= max ? text : text.slice(0, Math.ceil(max * 0.75)) + "\n[...]\n" + text.slice(-Math.floor(max * 0.25));
+  }
+
   rememberTools(payload: unknown) {
     const tools = (payload as { tools?: unknown })?.tools;
     if (!Array.isArray(tools)) return;

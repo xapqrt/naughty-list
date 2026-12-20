@@ -226,6 +226,11 @@ Day 1, later: sender track records
   excluded from the main tracks (only the NVIDIA OpenShell award is limited to
   listed countries); entrants must be 18 or older; a video is required; the
   post must disclose model providers, third-party code and pre-existing work.
+- Dec 21: the twin now gets the agent's own system prompt (read from the
+  last model request; Anthropic, OpenAI and Gemini shapes), minus the agent's
+  canary, cut to twinPromptChars (default 8000, start and end kept; 0 = the
+  generic prompt). Before, it always used a generic prompt, although the
+  README said "same system prompt". Kept in memory only. Tests 41/41, e2e 6/6.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or

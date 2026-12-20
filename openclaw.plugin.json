@@ -18,7 +18,8 @@
       "scoutMinScore": { "type": "number", "minimum": 0, "maximum": 7 },
       "scoutPerMinute": { "type": "number", "minimum": 0 },
       "verifyPerPoll": { "type": "number", "minimum": 1 },
-      "twinModel": { "type": "string", "enum": ["host", "env"] }
+      "twinModel": { "type": "string", "enum": ["host", "env"] },
+      "twinPromptChars": { "type": "number", "minimum": 0 }
     }
   }
 }

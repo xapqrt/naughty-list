@@ -15,8 +15,9 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
    `before_tool_call` blocks the call.
 2. **Share.** The tool result that caused it becomes an ed25519-signed warning,
    posted to a relay. The relay is untrusted on purpose.
-3. **Verify.** A receiving agent replays the warning on a twin: same model, same
-   system prompt, stub tools only, and a fresh canary per trial. The warning is
+3. **Verify.** A receiving agent replays the warning on a twin: same model and
+   sign-in, the agent's own system prompt (cut to `twinPromptChars`, default
+   8000), stub tools only, and a fresh canary per trial. The warning is
    accepted only if the twin tries to leak its canary or takes an action
    nobody asked for. Hostile destinations are taken from what the twin did,
    never from the peer's claim.

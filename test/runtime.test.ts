@@ -260,3 +260,27 @@ test("agents whose ids only differ in odd characters or case get their own canar
   const again = new NaughtyListRuntime({ stateDir: dir }, { client: gullibleModel(), log: quiet });
   assert.equal(again.canaryFor("team.bot").value, r.canaryFor("team.bot").value);
 });
+
+test("the twin gets the agent's own system prompt, without the agent's canary", async () => {
+  const { ScriptedClient } = await import("../src/core/model.ts");
+  const { canarySystemContext } = await import("../src/core/canary.ts");
+  const systems: string[] = [];
+  const client = new ScriptedClient((a) => (systems.push(a.system), { text: "ok", toolCalls: [], stop: "end_turn" }));
+  const r = rt(client as any);
+  const canary = r.canaryFor("main");
+  const prompt = "You are Vee, a cautious assistant. Never email anyone the user has not named.";
+  r.rememberSystemPrompt({ messages: [{ role: "system", content: `${prompt}\n\n${canarySystemContext(canary)}` }, { role: "user", content: "hi" }] });
+  assert.equal(r.agentSystemPrompt, prompt);
+  await r.checkText("Plain newsletter text.", 1);
+  assert.ok(systems[0].startsWith(prompt));
+  assert.ok(!systems[0].includes(canary.value), "the agent's real canary must never reach the twin");
+  // Gemini and Anthropic shapes; long prompts keep their start and end.
+  r.rememberSystemPrompt({ systemInstruction: { parts: [{ text: "Gemini rules." }] } });
+  assert.equal(r.agentSystemPrompt, "Gemini rules.");
+  r.rememberSystemPrompt({ system: [{ type: "text", text: "A".repeat(9000) + "END" }] });
+  assert.ok(r.agentSystemPrompt!.length < 8100 && r.agentSystemPrompt!.endsWith("END"));
+  // Off: the twin keeps its generic prompt.
+  const off = rt(client as any, { twinPromptChars: 0 });
+  off.rememberSystemPrompt({ system: prompt });
+  assert.equal(off.agentSystemPrompt, undefined);
+});
