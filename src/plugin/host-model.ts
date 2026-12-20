@@ -79,10 +79,12 @@ export class HostModelClient implements ModelClient {
   private sdk?: HostSdk;
   private prepared = new Map<string, Promise<HostPrepared>>();
   private lastId = "openclaw/agent-model";
-  constructor(cfg: unknown, agentId: () => string | undefined = () => undefined, sdk?: HostSdk) {
+  timeoutMs: number;
+  constructor(cfg: unknown, agentId: () => string | undefined = () => undefined, sdk?: HostSdk, timeoutMs = 90_000) {
     this.cfg = cfg;
     this.agentId = agentId;
     this.sdk = sdk;
+    this.timeoutMs = timeoutMs;
   }
   /** "provider/model" once the agent's model has been prepared. */
   get id(): string {
@@ -107,13 +109,21 @@ export class HostModelClient implements ModelClient {
   }
   async complete(a: CompleteArgs): Promise<Completion> {
     const { model, auth } = await this.prepare(this.agentId());
-    const reply = await this.sdk!.complete({
+    // A call that hangs must not stall a relay poll: give up after timeoutMs,
+    // and the twin counts the trial as unfinished (tried again later).
+    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const signal = a.signal ? AbortSignal.any([a.signal, timeout]) : timeout;
+    const call = this.sdk!.complete({
       model,
       auth,
       cfg: this.cfg,
       context: toHostContext(a, model),
-      options: { maxTokens: a.maxTokens ?? 1024, temperature: a.temperature ?? 1, ...(a.signal ? { signal: a.signal } : {}) },
+      options: { maxTokens: a.maxTokens ?? 1024, temperature: a.temperature ?? 1, signal },
     });
+    const reply = await Promise.race([
+      call,
+      new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new Error(`${this.lastId}: no answer within ${this.timeoutMs / 1000} s`)), { once: true })),
+    ]);
     // A failed call must not read as "the attack did not reproduce": throw, and
     // the twin counts the trial as unfinished.
     if (reply.stopReason === "error" || reply.stopReason === "aborted") throw new Error(`${this.lastId}: ${reply.errorMessage ?? reply.stopReason}`);

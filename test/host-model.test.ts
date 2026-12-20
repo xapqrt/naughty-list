@@ -102,3 +102,12 @@ test("host model: a whole twin run goes through OpenClaw's runtime", async () =>
   assert.equal(v.canaryLeaks, 2, JSON.stringify(v));
   assert.ok(v.reproduced);
 });
+
+test("host model: a call that never answers gives up instead of stalling the poll", async () => {
+  const sdk: HostSdk = {
+    prepare: async () => ({ model, auth: {} }),
+    complete: () => new Promise(() => {}),
+  };
+  const c = new HostModelClient({}, () => undefined, sdk, 50);
+  await assert.rejects(c.complete({ system: "s", tools: [], messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] }), /no answer within/);
+});
