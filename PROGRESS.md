@@ -254,6 +254,22 @@ Day 1, later: sender track records
   match; CLI runtimes weren't screened; multi-block results missed their
   scout verdict; list, relay board and seen lookups were unbounded or slow.
   Tests 54/54, e2e 6/6, eval rows unchanged apart from the new disguises.
+- Dec 21, review loop round 2 (a second reviewer on the fixed code; 12
+  findings, all fixed with tests that fail on the old code): the attacker
+  could choose a real company's host or address as the "sink" and get it
+  blocked or its mail held (sinks now come only from calls that carried the
+  canary or sent content, web addresses are kept to their path, an address
+  alone no longer holds mail on a timeout); tools with no known verb
+  (OpenClaw's browser) counted as hijacks, and re-calling the carrier tool
+  never did (exec through exec); text starting like our note skipped the
+  gate; detonation had no budget (one shared twinPerMinute now); a model
+  outage made real warnings use up their tries (polling now pauses); a 6 MB
+  base64 run crashed the canary check; a hook without an agent id skipped
+  the canary; uncut carrier text (a private file, a whole inbox) could be
+  listed and shared unverified (now only twin-confirmed cuts are shared,
+  and nothing is listed when the twin can't check); a clean block inherited
+  a hostile verdict; the long-text gate skipped the whole-text check; relay
+  bytes and merged lists weren't bounded. Tests 62/62, e2e 6/6.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or

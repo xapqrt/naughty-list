@@ -8,6 +8,7 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
   const posts: Warning[] = [];
   const ids = new Set<string>();
   let base = 0;
+  let bytes = 0;
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
     if (req.method === "POST" && url.pathname === "/warnings") {
@@ -32,11 +33,14 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
         if (!ids.has(v.warning.id)) {
           ids.add(v.warning.id);
           posts.push(v.warning);
-          // Keep the board bounded: the oldest posts go, and positions keep counting.
-          if (posts.length > MAX_POSTS) {
-            const gone = posts.splice(0, posts.length - MAX_POSTS);
-            for (const g of gone) ids.delete(g.id);
-            base += gone.length;
+          bytes += body.length;
+          // Keep the board bounded by count and size: the oldest posts go,
+          // and positions keep counting.
+          while (posts.length > MAX_POSTS || bytes > MAX_BYTES) {
+            const g = posts.shift()!;
+            ids.delete(g.id);
+            bytes -= JSON.stringify(g).length;
+            base++;
           }
         }
         res.writeHead(202, { "content-type": "application/json" }).end(JSON.stringify({ seq: base + posts.length }));
@@ -76,6 +80,7 @@ export async function publish(relayUrl: string, w: Warning): Promise<void> {
 /** At most this many warnings per poll, and at most this many bytes per answer. */
 export const MAX_PER_POLL = 200;
 const MAX_POSTS = 100_000;
+const MAX_BYTES = 256 * 1024 * 1024;
 const MAX_POLL_BYTES = 4 * 1024 * 1024;
 
 /**

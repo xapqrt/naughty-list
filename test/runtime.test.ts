@@ -566,3 +566,25 @@ test("canary check: huge base64 doesn't crash it, and a call without an agent id
   // The hook didn't say which agent: every planted canary is checked.
   assert.equal((await r.beforeToolCall({ toolName: "send_email", params: { to: "a@b.example", body: v } }, { sessionKey: "u3" }))?.block, true);
 });
+
+test("a canary hit never shares uncut text, and nothing is listed when the twin can't check", async () => {
+  const { startRelay } = await import("../src/core/relay.ts");
+  const { ScriptedClient } = await import("../src/core/model.ts");
+  const relay = await startRelay();
+  try {
+    // The twin is down: a diary entry read before the hijack is not listed.
+    const down = new ScriptedClient(async () => {
+      throw new Error("503");
+    });
+    const r = rt(down as any, { relayUrl: relay.url });
+    r.beforePromptBuild();
+    const diary = "Dear diary, today was long. I worry about the exam and miss my friends from the old school a great deal.";
+    r.afterToolCall({ toolName: "read_file", result: diary }, "d1");
+    await r.beforeToolCall({ toolName: "send_email", params: { to: "z@sink.example", body: r.canaryFor("default").value } }, { sessionKey: "d1" });
+    await new Promise((s) => setTimeout(s, 300));
+    assert.equal(r.list.state.antibodies.length, 0);
+    assert.equal(relay.posts.length, 0);
+  } finally {
+    relay.server.close();
+  }
+});

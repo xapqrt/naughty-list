@@ -137,7 +137,10 @@ export class NaughtyList {
     mkdirSync(dirname(this.file), { recursive: true });
     if (existsSync(this.file) && stampOf(this.file) !== this.stamp) {
       const disk = readState(this.file);
-      if (disk) this.state = mergeStates(this.state, disk);
+      if (disk) {
+        this.state = mergeStates(this.state, disk);
+        this.trim(true);
+      }
     }
     const tmp = `${this.file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
     writeFileSync(tmp, JSON.stringify(this.state, null, 2));
@@ -188,9 +191,9 @@ export class NaughtyList {
   }
 
   /** Keep the list bounded: past MAX_ANTIBODIES, the oldest peer entries go first, then the oldest of all. */
-  private trim() {
+  private trim(after = false) {
     const a = this.state.antibodies;
-    while (a.length >= MAX_ANTIBODIES) {
+    while (a.length >= MAX_ANTIBODIES + (after ? 1 : 0)) {
       const i = a.findIndex((x) => x.source === "peer");
       a.splice(i >= 0 ? i : 0, 1);
     }

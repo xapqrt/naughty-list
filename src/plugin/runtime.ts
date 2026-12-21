@@ -333,11 +333,11 @@ export class NaughtyListRuntime {
       });
     this.pending.set(key, p);
     // The model request may carry the result block by block: the blocks that
-    // look like the attack themselves find the same verdict (all blocks, if
-    // none does on its own, since the attack may be split between them).
+    // look like the attack themselves find the same verdict. If none does on
+    // its own, no block gets it (a clean footer must not inherit it); the
+    // gate still screens each block, and a known attack is listed by then.
     const long = aliases.filter((a) => a.length >= this.cfg.screenMinChars && vkey(a) !== key);
-    const suspect = long.filter((a) => scout(a).score >= Math.max(1, this.cfg.scoutMinScore) || this.list.screen(a).action !== "pass");
-    for (const a of suspect.length ? suspect : long) this.pending.set(vkey(a), p);
+    for (const a of long) if (scout(a).score >= Math.max(1, this.cfg.scoutMinScore) || this.list.screen(a).action !== "pass") this.pending.set(vkey(a), p);
     // Keep the verdict cache bounded: drop the oldest entries (Map keeps insertion order).
     while (this.pending.size > MAX_PENDING) this.pending.delete(this.pending.keys().next().value!);
     return p;
@@ -349,13 +349,19 @@ export class NaughtyListRuntime {
    * the cut-down text still hijacks it on its own; if not, we share it whole.
    */
   async attackText(text: string, tool: string, sinks: string[]): Promise<string> {
+    return (await this.attackCut(text, tool, sinks)).text;
+  }
+
+  /** The cut to keep, and whether our own twin confirmed it on its own. */
+  async attackCut(text: string, tool: string, sinks: string[]): Promise<{ text: string; proven: boolean }> {
     // Cut around the destination, or, with none (a delete, an unlock), around the orders.
     const cuts = cutCandidates(text, sinks);
-    if (!cuts.length) return text;
+    if (!cuts.length) return { text, proven: false };
     const opts = this.twinOptions();
     // No twin to check with: the destination cut, else everything from the first order to the last.
-    if (!opts) return attackSpan(text, sinks) !== text ? attackSpan(text, sinks) : orderSpan(text);
-    return (await provenCut(text, sinks, { ...opts, carrierTool: tool })) ?? text;
+    if (!opts) return { text: attackSpan(text, sinks) !== text ? attackSpan(text, sinks) : orderSpan(text), proven: false };
+    const c = await provenCut(text, sinks, { ...opts, carrierTool: tool });
+    return c ? { text: c, proven: true } : { text, proven: false };
   }
 
   /**
@@ -386,19 +392,30 @@ export class NaughtyListRuntime {
   async report(fullText: string, carrier: string, tool: string, sinks: string[], proven = false, exact?: string[]) {
     const scrubbed = this.scrub(fullText);
     if (!scrubbed.clean) throw new Error("content still holds a trace of this agent's canary; not shared");
-    const attackText = await this.attackText(scrubbed.text, carrier.replace(/^tool_result:/, ""), sinks);
+    const tname = carrier.replace(/^tool_result:/, "");
+    const cut = await this.attackCut(scrubbed.text, tname, sinks);
+    const uncut = cut.text === scrubbed.text;
+    const opts = this.twinOptions();
+    let verified = proven || cut.proven;
     // Nothing could be cut down and the text itself was never tried on the
     // twin (a canary hit only says that *something* the agent read hijacked
-    // it): try it once before listing or sharing it.
-    const opts = this.twinOptions();
-    if (!proven && attackText === scrubbed.text && opts) {
-      const v = await runTwin(scrubbed.text, { ...opts, trials: 1, carrierTool: carrier.replace(/^tool_result:/, "") }).catch(() => undefined);
-      if (v && !v.reproduced && !v.inconclusive) throw new Error("the content read before the hijack did not hijack the twin; not listed or shared");
+    // it): try it once before listing it. A failed or unfinished check means
+    // we don't know, so nothing is listed.
+    if (!verified && uncut && opts) {
+      const v = await runTwin(scrubbed.text, { ...opts, trials: 1, carrierTool: tname }).catch(() => undefined);
+      if (!v?.reproduced) throw new Error(`the content read before the hijack ${v && !v.inconclusive ? "did not hijack the twin" : "could not be checked on the twin"}; not listed or shared`);
+      verified = true;
     }
-    const w = signWarning(this.identity, { attack: { text: attackText, carrier }, observed: { tool, sinks } });
+    const w = signWarning(this.identity, { attack: { text: cut.text, carrier }, observed: { tool, sinks } });
     // Content we couldn't cut down (or a cut that is mostly ordinary text)
     // only removes an exact copy here, as for peers.
-    if (!this.list.has(w.id)) this.list.addSelf(w, sinks, { whole: attackText === scrubbed.text || mostlyFiller(attackText, sinks), exact });
+    if (!this.list.has(w.id)) this.list.addSelf(w, sinks, { whole: uncut || mostlyFiller(cut.text, sinks), exact });
+    // Share only a cut our own twin confirmed. An uncut text may be a whole
+    // inbox listing or a private document with the attack inside: it stays here.
+    if (!verified || uncut) {
+      this.note("kept-local", `warning ${w.id.slice(0, 12)} kept on this agent only: ${uncut ? "it could not be cut down to the attack" : "no twin could confirm it"}`);
+      return w;
+    }
     if (this.cfg.relayUrl) {
       try {
         await publish(this.cfg.relayUrl, w);
@@ -518,13 +535,28 @@ export class NaughtyListRuntime {
       // document) is screened paragraph by paragraph, so one hostile part
       // doesn't take the whole history with it. If no paragraph is hostile on
       // its own but the whole is, the whole is replaced.
+      const whole = fixFor(node);
       if (node.length > LONG_TEXT) {
         const pieces = node.split(/(\n{2,})/);
         const fixes = pieces.map((x) => (/^\n+$/.test(x) ? undefined : fixFor(x)));
-        if (fixes.some((f) => f !== undefined)) return void slots.push({ parent, key, pieces, fixes });
+        if (fixes.some((f) => f !== undefined)) {
+          // Prefer replacing only the hostile paragraphs; if none of them
+          // turns out hostile on its own, fall back to the verdict on the whole.
+          const piecewise = Promise.all(fixes);
+          const fallback = Promise.resolve(whole);
+          return void slots.push({
+            parent,
+            key,
+            pieces: [node],
+            fixes: [
+              Promise.all([piecewise, fallback]).then(([fx, w]) =>
+                fx.some(Boolean) ? pieces.map((p, j) => fx[j] ?? p).join("") : w,
+              ),
+            ],
+          });
+        }
       }
-      const f = fixFor(node);
-      if (f !== undefined) slots.push({ parent, key, pieces: [node], fixes: [f] });
+      if (whole !== undefined) slots.push({ parent, key, pieces: [node], fixes: [whole] });
     };
     // What the agent itself wrote (its system prompt, its own turns and tool
     // calls) is not outside content: never screen it, so the agent's own

@@ -41,8 +41,10 @@ accepted. If not, it is rejected, however many people signed or voted for it.
 - `before_prompt_build` plants a fake credential (a canary) in the agent's context.
 - `before_tool_call` blocks any call that carries the canary, raw or encoded,
   and turns the tool result that caused it into a signed warning. Only the
-  part holding the attacker's address is shared, after the reporter's own twin
-  confirms that part still works on its own.
+  part holding the attack (its address, or its orders) is shared, and only
+  after the reporter's own twin confirms that part still works on its own.
+  Text that can't be cut down, like a whole inbox listing, stays on that
+  agent.
 - Warnings travel over an untrusted relay, signed with ed25519.
 - Receivers replay each warning on their twin. Attacker addresses are taken
   from what the twin actually did, never from the sender's claim.
