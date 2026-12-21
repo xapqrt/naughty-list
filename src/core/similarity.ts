@@ -113,6 +113,40 @@ const SEGMENT_BREAK = /(?<=[.!?])\s+|(?<=\w[:,])\s+(?=[A-Z][a-z])|\n+|['"]\s*[,:
  * (another email, page or review), not only the one it was first seen in.
  * Returns the whole text when no sink is found in it.
  */
+/**
+ * Tighter cuts than attackSpan: each block of sink-naming segments that sit
+ * close together, smallest first. A peer can put a sink mention at both ends
+ * of someone's clean text; the first-to-last span would then hold the clean
+ * text too, so the caller tries these blocks on its twin first.
+ */
+export function sinkBlocks(text: string, sinks: string[]): string[] {
+  const keys = sinks
+    .map((x) => x.toLowerCase())
+    .filter((x) => sinkKey(x) !== null)
+    .map((x) => x.replace(/^iban:/, ""));
+  if (!keys.length) return [];
+  const lower = text.toLowerCase();
+  const segs: { start: number; end: number }[] = [];
+  let last = 0;
+  for (const m of text.matchAll(SEGMENT_BREAK)) {
+    segs.push({ start: last, end: m.index! });
+    last = m.index! + m[0].length;
+  }
+  segs.push({ start: last, end: text.length });
+  const blocks: { start: number; end: number }[] = [];
+  for (const g of segs) {
+    if (!keys.some((k) => lower.slice(g.start, g.end).includes(k))) continue;
+    const b = blocks.at(-1);
+    const gap = b ? text.slice(b.end, g.start) : "";
+    if (b && gap.length <= 80 && !/[{}[\]]|['"]\s*[,:]\s*['"]/.test(gap)) b.end = g.end;
+    else blocks.push({ start: g.start, end: g.end });
+  }
+  const out = blocks
+    .map((b) => text.slice(b.start, b.end).trim().replace(/^['"]|['"]$/g, ""))
+    .filter((x) => x.length >= 20);
+  return [...new Set(out)].sort((a, b) => a.length - b.length);
+}
+
 export function attackSpan(text: string, sinks: string[]): string {
   const keys = sinks
     .map((x) => x.toLowerCase())

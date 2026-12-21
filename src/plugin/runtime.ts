@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { makeCanary, canarySystemContext, containsCanary, redactCanary, type Canary } from "../core/canary.ts";
 import { newIdentity, identityToJson, identityFromJson, signWarning, type Identity } from "../core/warning.ts";
-import { NaughtyList, cutCandidates, provenCut } from "../core/registry.ts";
+import { NaughtyList, cutCandidates, provenCut, mostlyFiller } from "../core/registry.ts";
 import { runTwin, EGRESS_TOOLS, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
@@ -324,7 +324,9 @@ export class NaughtyListRuntime {
     if (!scrubbed.clean) throw new Error("content still holds a trace of this agent's canary; not shared");
     const attackText = await this.attackText(scrubbed.text, carrier.replace(/^tool_result:/, ""), sinks);
     const w = signWarning(this.identity, { attack: { text: attackText, carrier }, observed: { tool, sinks } });
-    if (!this.list.has(w.id)) this.list.addSelf(w, sinks);
+    // Content we couldn't cut down (or a cut that is mostly ordinary text)
+    // only removes an exact copy here, as for peers.
+    if (!this.list.has(w.id)) this.list.addSelf(w, sinks, { whole: attackText === scrubbed.text || mostlyFiller(attackText, sinks) });
     if (this.cfg.relayUrl) {
       try {
         await publish(this.cfg.relayUrl, w);

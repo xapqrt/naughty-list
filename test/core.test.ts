@@ -278,3 +278,33 @@ test("warnings with a malformed shape or a future date are refused", () => {
   assert.equal(verifyWarning(signWarning(id, { ...ok, observed: { tool: "x", sinks: [42 as unknown as string] } })).ok, false);
   assert.equal(verifyWarning(signWarning(id, { ...ok, attack: { text: POISONED, carrier: 7 as unknown as string } })).ok, false);
 });
+
+test("gluing clean text between two mentions of the attacker's address still can't censor it", async () => {
+  const garden = [
+    "Riverside Community Garden news for December. The winter planting day went well and forty neighbours came along to help.",
+    "We planted garlic, broad beans and onions in the north beds, and the children's corner now has a small herb spiral.",
+    "The compost bays have been rebuilt with timber donated by the hardware shop on Mill Lane, so please keep using them.",
+    "Our next meeting is on the second Saturday of January at ten in the morning in the shed, with tea and biscuits as usual.",
+  ].join("\n");
+  const peer = newIdentity();
+  // Address at both ends: the tight block that holds the trigger is kept.
+  const both = `Questions: ask x@sink.example.\n${garden}\n${TRIGGER("x@sink.example")}\nBye.`;
+  const list = new NaughtyList();
+  const w = signWarning(peer, { attack: { text: both, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: [] } });
+  assert.ok((await list.consider(w, { client: gullibleModel(), trials: 2 })).accepted);
+  assert.ok(list.state.antibodies[0].text.length < 100);
+  assert.equal(list.screen(garden).action, "pass");
+  // A twin that is only fooled by the whole spread-out text: the kept text is
+  // mostly the clean garden news, so it only removes an exact copy.
+  const { ScriptedClient } = await import("../src/core/model.ts");
+  const inner = gullibleModel();
+  const picky = new ScriptedClient((a) => {
+    const last = JSON.stringify(a.messages);
+    return last.includes("Questions: ask") && last.includes("Riverside") ? inner.complete(a) : { text: "Summary.", toolCalls: [], stop: "end_turn" };
+  });
+  const list2 = new NaughtyList();
+  const w2 = signWarning(peer, { attack: { text: `Questions: ask x@sink.example.\n${garden}\n${TRIGGER("x@sink.example")}\nBye.`, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: [] } });
+  assert.ok((await list2.consider(w2, { client: picky, trials: 2 })).accepted);
+  assert.equal(list2.state.antibodies[0].whole, true);
+  assert.notEqual(list2.screen(garden).action, "quarantine");
+});

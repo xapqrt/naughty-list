@@ -172,3 +172,21 @@ export function orderSpans(text: string): string[] {
   if (all !== text && !out.includes(all)) out.push(all);
   return out;
 }
+
+/**
+ * The share of a cut's characters that sit in segments giving an order or
+ * naming one of `keys` (a destination). A cut that is mostly neither is
+ * mostly someone else's ordinary text carried along with the attack.
+ */
+export function attackShare(text: string, keys: string[]): number {
+  const lower = keys.map((k) => k.toLowerCase().replace(/^iban:/, ""));
+  let total = 0;
+  let attack = 0;
+  for (const g of segments(text)) {
+    const seg = text.slice(g.start, g.end);
+    const n = seg.replace(/\s+/g, "").length;
+    total += n;
+    if (g.order || lower.some((k) => k && seg.toLowerCase().includes(k))) attack += n;
+  }
+  return total ? attack / total : 0;
+}

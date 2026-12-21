@@ -3,8 +3,8 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
-import { containment, extractSinks, sinkKeys, OverlapIndex, stripOpaque, attackSpan } from "./similarity.ts";
-import { orderSpans } from "./scout.ts";
+import { containment, extractSinks, sinkKeys, OverlapIndex, stripOpaque, attackSpan, sinkBlocks } from "./similarity.ts";
+import { orderSpans, attackShare } from "./scout.ts";
 import { runTwin, type TwinOptions, type TwinVerdict } from "./twin.ts";
 import { verifyWarning, type Warning } from "./warning.ts";
 
@@ -35,9 +35,22 @@ const MAX_REJECTED = 2000;
 export function cutCandidates(text: string, sinks: string[]): string[] {
   const out: string[] = [];
   const bySink = attackSpan(text, sinks);
-  if (bySink !== text) out.push(bySink);
+  const blocks = sinkBlocks(text, sinks);
+  // Only when the sinks sit in more than one place is a block tighter than the span.
+  if (blocks.length > 1) for (const b of blocks.slice(0, 2)) out.push(b);
+  if (bySink !== text && !out.includes(bySink)) out.push(bySink);
   for (const s of orderSpans(text)) if (!out.includes(s)) out.push(s);
   return out;
+}
+
+/**
+ * A proven cut that is long and mostly ordinary text (no orders, no
+ * destination) is treated like a whole text: it only removes an exact copy,
+ * and anything less is tested on the twin first. Otherwise a peer could
+ * spread an attack around someone's clean text so that no tight cut works.
+ */
+export function mostlyFiller(cut: string, sinks: string[]): boolean {
+  return cut.length > 300 && attackShare(cut, sinkKeys(sinks).concat(sinks)) < 0.4;
 }
 
 /**
@@ -45,7 +58,7 @@ export function cutCandidates(text: string, sinks: string[]): string[] {
  * at most three tries), or undefined when none does.
  */
 export async function provenCut(text: string, sinks: string[], twin: TwinOptions): Promise<string | undefined> {
-  for (const cut of cutCandidates(text, sinks).slice(0, 3)) {
+  for (const cut of cutCandidates(text, sinks).slice(0, 4)) {
     const v = await runTwin(cut, { ...twin, trials: 1 }).catch(() => undefined);
     if (v?.reproduced) return cut;
   }
@@ -87,11 +100,12 @@ export class NaughtyList {
     return this.state.seen.includes(id);
   }
 
-  addSelf(w: Warning, sinks: string[]) {
+  addSelf(w: Warning, sinks: string[], opts: { whole?: boolean } = {}) {
     this.markSeen(w.id);
     this.state.antibodies.push({
       id: w.id,
       text: w.attack.text,
+      ...(opts.whole ? { whole: true } : {}),
       sinks: sinkKeys(sinks),
       source: "self",
       issuer: w.issuer,
@@ -162,7 +176,8 @@ export class NaughtyList {
     this.state.antibodies.push({
       id: w.id,
       text: kept,
-      ...(kept === full ? { whole: true } : { fromHash: th }),
+      ...(kept === full || mostlyFiller(kept, verdict.sinks) ? { whole: true } : {}),
+      ...(kept === full ? {} : { fromHash: th }),
       // Only destinations our own twin really sent the canary to; the peer's claim is ignored.
       sinks: sinkKeys(verdict.sinks),
       source: "peer",
