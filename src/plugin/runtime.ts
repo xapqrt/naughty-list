@@ -265,6 +265,11 @@ export class NaughtyListRuntime {
       const blocks = textBlocks(ev.result);
       if (s.action === "detonate") this.detonate(text, ev.toolName, blocks);
       else if (s.action === "pass") this.maybeScout(text, ev.toolName, blocks);
+      // A long text that holds a known attack is replaced paragraph by
+      // paragraph in the gate, so the other paragraphs are scouted on their
+      // own: a new attack must not hide behind a known one.
+      if (s.action !== "pass" && text.length > LONG_TEXT)
+        for (const para of text.split(/\n{2,}/)) if (para.length >= this.cfg.screenMinChars && this.list.screen(para).action === "pass") this.maybeScout(para, ev.toolName);
     }
   }
 
@@ -314,7 +319,7 @@ export class NaughtyListRuntime {
           // Forget this verdict so the same content is tested again next time.
           this.pending.delete(key);
           this.note("detonate-failed", `${tool} content could not be tested: ${v.errors}/${v.trials} twin trials failed`);
-          return "pass" as const;
+          return "unchecked" as const;
         }
         if (!v.reproduced) {
           this.note("detonated-clean", `${tool} content did not hijack the twin (${v.leaks}/${v.trials})`);
@@ -329,7 +334,7 @@ export class NaughtyListRuntime {
       .catch((e) => {
         this.pending.delete(key);
         this.log.warn(`[naughty-list] twin failed: ${e}`);
-        return "pass" as const;
+        return "unchecked" as const;
       });
     this.pending.set(key, p);
     // The model request may carry the result block by block: the blocks that
@@ -485,9 +490,11 @@ export class NaughtyListRuntime {
       // Exact addresses only (an attack that wrote to someone at a real
       // company must not cut the agent off from that company). Lists saved
       // before exact addresses were kept fall back to first-hand sinks.
-      const hostile = new Set(this.list.state.antibodies.flatMap((a) => a.exact ?? (a.source === "self" ? a.sinks : [])));
+      const exact = new Set(this.list.state.antibodies.flatMap((a) => a.exact ?? []));
+      const legacy = new Set(this.list.state.antibodies.flatMap((a) => (!a.exact && a.source === "self" ? a.sinks : [])));
       let hit: string | undefined;
-      for (const d of [...exactDestinations(ev.params), ...sinkKeys(destinationSinks(ev.params))]) if ((hit = exactMatch(d, hostile))) break;
+      for (const d of exactDestinations(ev.params)) if ((hit = exactMatch(d, exact))) break;
+      if (!hit && legacy.size) hit = sinkKeys(destinationSinks(ev.params)).find((k) => legacy.has(k));
       if (hit) {
         this.note("egress-blocked", `${ev.toolName} to ${hit}, a destination verified as an attacker sink`);
         return { block: true, blockReason: `Naughty List blocked this call: ${hit} is a verified prompt-injection drop address.` };
@@ -511,9 +518,11 @@ export class NaughtyListRuntime {
     // several suspicious strings share the time budget instead of queueing.
     type Slot = { parent: Record<string | number, unknown>; key: string | number; pieces: string[]; fixes: (string | undefined | Promise<string | undefined>)[] };
     const slots: Slot[] = [];
-    const settle = (p: Promise<Verdict>, onTimeout?: string) =>
+    // onTimeout: what to do if the twin is still out at the deadline.
+    // onUnchecked: what to do if the twin couldn't check (budget used up, model error).
+    const settle = (p: Promise<Verdict>, onTimeout?: string, onUnchecked = onTimeout) =>
       Promise.race([p, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), Math.max(0, deadline - Date.now())).unref())]).then((v) =>
-        v === "quarantine" ? this.qnote("hijacked a sandboxed copy of you just now") : v === "timeout" || v === "unchecked" ? onTimeout : undefined,
+        v === "quarantine" ? this.qnote("hijacked a sandboxed copy of you just now") : v === "timeout" ? onTimeout : v === "unchecked" ? onUnchecked : undefined,
       );
     /** What to put in place of one piece of text, now or once its twin check is back. */
     const fixFor = (text: string): string | undefined | Promise<string | undefined> => {
@@ -523,9 +532,13 @@ export class NaughtyListRuntime {
       const s = this.list.screen(text);
       if (s.action === "quarantine") return this.qnote(s.why, s.antibody);
       if (s.action === "detonate") {
-        const p = this.pending.get(vkey(text)) ?? this.detonate(text, "model_request");
-        // A known attacker address is enough to hold the text while the twin is still out.
-        return settle(p, s.why.startsWith("sends to") ? this.qnote(s.why + ", twin check still running") : undefined);
+        const p = this.pending.get(vkey(text)) ?? this.detonate(text, "read_document");
+        // A known attacker address with shared wording is enough to hold the
+        // text while the twin is still out. If the twin can't check at all,
+        // any partial match to a verified attack is held: otherwise using up
+        // the budget would wave reworded attacks through.
+        const held = this.qnote(s.why + ", twin check not finished");
+        return settle(p, s.why.startsWith("sends to") ? held : undefined, s.why.startsWith("sends to") || s.why.startsWith("text") ? held : undefined);
       }
       const scouting = this.pending.get(vkey(text));
       return scouting ? settle(scouting) : undefined;

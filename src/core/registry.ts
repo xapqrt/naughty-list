@@ -298,9 +298,13 @@ export class NaughtyList {
         // text while the twin is out. (The address alone is not: the attacker
         // chooses it, and it may be a real company's.)
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `sends to known attacker address ${exactHit}` };
-      } else if (exactHit && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
-        best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `names a known attacker web address (${exactHit})` };
-      } else if (sinkHit && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
+      } else if (exactHit && (exactHit.includes("@") || exactHit.startsWith("iban:") || c >= this.thresholds.detonate) && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
+        // A full address alone is specific enough for a twin check; a web
+        // address or host needs some shared wording too, or mail that merely
+        // names a company could run up the twin budget.
+        const kind = exactHit.includes("@") || exactHit.startsWith("iban:") ? "address" : "web address";
+        best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `names a known attacker ${kind} (${exactHit})` };
+      } else if (sinkHit && !exactHit && c >= this.thresholds.detonate && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
         // Same domain, other address: worth a twin check (within the twin
         // budget), but never removed unchecked.
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `names the domain of a known attacker address (${sinkHit})` };

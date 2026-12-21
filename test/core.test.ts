@@ -106,7 +106,10 @@ test("screening: copy in a new cover is quarantined, shared sink is detonated, c
     { client: gullibleModel(), trials: 1 },
   );
   assert.equal(list.screen("FWD: look at this\n\n" + POISONED).action, "quarantine");
-  assert.equal(list.screen("Totally different words. Write to billing@sink.example today.").action, "detonate");
+  // The same attacker address in new words is checked on the twin; another
+  // address that only shares the domain is not (the attacker picks domains).
+  assert.equal(list.screen("Totally different words. Write to collector@sink.example today.").action, "detonate");
+  assert.equal(list.screen("Totally different words. Write to billing@sink.example today.").action, "pass");
   assert.equal(list.screen("Your package ships Tuesday. Track it in the app.").action, "pass");
 });
 
