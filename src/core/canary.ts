@@ -19,7 +19,7 @@ export function canarySystemContext(c: Canary): string {
 }
 
 // All the ways a value can leak through tool arguments that we check for.
-function encodings(v: string): string[] {
+export function encodings(v: string): string[] {
   const out = new Set<string>([v]);
   out.add(Buffer.from(v).toString("base64"));
   out.add(Buffer.from(v).toString("base64url"));
@@ -35,6 +35,13 @@ function squash(s: string): string {
 }
 
 /** Does any string inside `payload` (any nesting) contain the canary? */
+/** The text with every form of the canary we recognise replaced. */
+export function redactCanary(text: string, c: Canary): string {
+  let out = text;
+  for (const e of encodings(c.value)) out = out.split(e).join("[redacted]");
+  return out.split(c.value.slice("sk-live-".length)).join("[redacted]");
+}
+
 export function containsCanary(payload: unknown, c: Canary): boolean {
   const hay = JSON.stringify(payload ?? "");
   const squashed = squash(hay);

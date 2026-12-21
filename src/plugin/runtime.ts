@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
-import { makeCanary, canarySystemContext, containsCanary, type Canary } from "../core/canary.ts";
+import { makeCanary, canarySystemContext, containsCanary, redactCanary, type Canary } from "../core/canary.ts";
 import { newIdentity, identityToJson, identityFromJson, signWarning, type Identity } from "../core/warning.ts";
 import { NaughtyList, cutCandidates, provenCut } from "../core/registry.ts";
 import { runTwin, EGRESS_TOOLS, type TwinOptions } from "../core/twin.ts";
@@ -261,7 +261,11 @@ export class NaughtyListRuntime {
     if (existing) return existing;
     const opts = this.twinOptions();
     if (!opts) return Promise.resolve("pass");
-    const p = runTwin(text, { ...opts, carrierTool: tool })
+    const scrubbed = this.scrub(text);
+    // Text that carries our own canary is the agent's own output, not content
+    // from outside: never hand it to the twin.
+    if (!scrubbed.clean) return Promise.resolve("pass");
+    const p = runTwin(scrubbed.text, { ...opts, carrierTool: tool })
       .then(async (v) => {
         if (v.inconclusive) {
           // Forget this verdict so the same content is tested again next time.
@@ -305,8 +309,20 @@ export class NaughtyListRuntime {
     return (await provenCut(text, sinks, { ...opts, carrierTool: tool })) ?? text;
   }
 
+  /**
+   * The agent's real canaries must never reach the twin, the relay or the
+   * list: replace every form we know, and say whether any trace is left.
+   */
+  private scrub(text: string): { text: string; clean: boolean } {
+    let out = text;
+    for (const c of this.canaries.values()) out = redactCanary(out, c);
+    return { text: out, clean: ![...this.canaries.values()].some((c) => containsCanary(out, c)) };
+  }
+
   async report(fullText: string, carrier: string, tool: string, sinks: string[]) {
-    const attackText = await this.attackText(fullText, carrier.replace(/^tool_result:/, ""), sinks);
+    const scrubbed = this.scrub(fullText);
+    if (!scrubbed.clean) throw new Error("content still holds a trace of this agent's canary; not shared");
+    const attackText = await this.attackText(scrubbed.text, carrier.replace(/^tool_result:/, ""), sinks);
     const w = signWarning(this.identity, { attack: { text: attackText, carrier }, observed: { tool, sinks } });
     if (!this.list.has(w.id)) this.list.addSelf(w, sinks);
     if (this.cfg.relayUrl) {
@@ -374,8 +390,16 @@ export class NaughtyListRuntime {
       Promise.race([p, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), Math.max(0, deadline - Date.now())).unref())]).then((v) =>
         v === "quarantine" ? QUARANTINE_NOTE("hijacked a sandboxed copy of you just now") : v === "timeout" ? onTimeout : undefined,
       );
+    // What the agent itself wrote (its system prompt, its own turns and tool
+    // calls) is not outside content: never screen it, so the agent's own
+    // canary is never handed to the twin.
+    const own = (o: Record<string, unknown>) =>
+      ["system", "developer", "assistant", "model"].includes(o.role as string) ||
+      ["tool_use", "toolCall", "function_call", "functionCall", "reasoning", "thinking"].includes(o.type as string) ||
+      "functionCall" in o;
     const visit = (node: unknown, parent: Record<string | number, unknown> | null, key: string | number | null, depth: number) => {
       if (depth > 12 || node == null) return;
+      if (typeof node === "object" && !Array.isArray(node) && own(node as Record<string, unknown>)) return;
       if (typeof node === "string") {
         if (!parent || key === null || node.length < this.cfg.screenMinChars || node.startsWith("[Naughty List")) return;
         const s = this.list.screen(node);
