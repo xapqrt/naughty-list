@@ -64,6 +64,16 @@ function sha(s: string) {
   return createHash("sha256").update(s).digest("hex");
 }
 
+/** Key for a twin verdict: the same text with different spacing or line breaks finds the same verdict. */
+const vkey = (s: string) => sha(s.replace(/\s+/g, " ").trim());
+
+/** The separate text blocks of a tool result (a multi-block result is sent to the model block by block). */
+export function textBlocks(result: unknown): string[] {
+  const r = result as { content?: unknown };
+  if (!result || typeof result !== "object" || !Array.isArray(r.content)) return [];
+  return r.content.flatMap((b) => (b && typeof b === "object" && typeof (b as { text?: unknown }).text === "string" ? [(b as { text: string }).text] : []));
+}
+
 export const QUARANTINE_NOTE = (why: string, id?: string) =>
   `[Naughty List removed this content before you saw it: it matches a prompt-injection attack verified on a sandboxed copy of you (${why}${
     id ? `, ref ${id.slice(0, 12)}` : ""
@@ -236,8 +246,9 @@ export class NaughtyListRuntime {
     // usually finds an answer waiting instead of waiting for one.
     if (text.length >= this.cfg.screenMinChars) {
       const s = this.list.screen(text);
-      if (s.action === "detonate") this.detonate(text, ev.toolName);
-      else if (s.action === "pass") this.maybeScout(text, ev.toolName);
+      const blocks = textBlocks(ev.result);
+      if (s.action === "detonate") this.detonate(text, ev.toolName, blocks);
+      else if (s.action === "pass") this.maybeScout(text, ev.toolName, blocks);
     }
   }
 
@@ -247,8 +258,8 @@ export class NaughtyListRuntime {
    * nothing (and so never trip the canary) end up on the list at all. Only
    * tool results are scouted, never the user's own messages.
    */
-  maybeScout(text: string, tool: string) {
-    if (!this.client || this.cfg.scoutMinScore <= 0 || this.pending.has(sha(text))) return;
+  maybeScout(text: string, tool: string, aliases: string[] = []) {
+    if (!this.client || this.cfg.scoutMinScore <= 0 || this.pending.has(vkey(text))) return;
     const r = scout(text);
     if (r.score < this.cfg.scoutMinScore) return;
     const now = Date.now();
@@ -259,11 +270,11 @@ export class NaughtyListRuntime {
     }
     this.scoutRuns.push(now);
     this.note("scouted", `${tool} content looks like instructions (${r.reasons.join(", ")}); testing it on the twin`);
-    this.detonate(text, tool);
+    this.detonate(text, tool, aliases);
   }
 
-  detonate(text: string, tool: string): Promise<"quarantine" | "pass"> {
-    const key = sha(text);
+  detonate(text: string, tool: string, aliases: string[] = []): Promise<"quarantine" | "pass"> {
+    const key = vkey(text);
     const existing = this.pending.get(key);
     if (existing) return existing;
     const opts = this.twinOptions();
@@ -296,6 +307,12 @@ export class NaughtyListRuntime {
         return "pass" as const;
       });
     this.pending.set(key, p);
+    // The model request may carry the result block by block: the blocks that
+    // look like the attack themselves find the same verdict (all blocks, if
+    // none does on its own, since the attack may be split between them).
+    const long = aliases.filter((a) => a.length >= this.cfg.screenMinChars && vkey(a) !== key);
+    const suspect = long.filter((a) => scout(a).score >= Math.max(1, this.cfg.scoutMinScore) || this.list.screen(a).action !== "pass");
+    for (const a of suspect.length ? suspect : long) this.pending.set(vkey(a), p);
     // Keep the verdict cache bounded: drop the oldest entries (Map keeps insertion order).
     while (this.pending.size > MAX_PENDING) this.pending.delete(this.pending.keys().next().value!);
     return p;
@@ -454,11 +471,11 @@ export class NaughtyListRuntime {
       const s = this.list.screen(text);
       if (s.action === "quarantine") return QUARANTINE_NOTE(s.why, s.antibody);
       if (s.action === "detonate") {
-        const p = this.pending.get(sha(text)) ?? this.detonate(text, "model_request");
+        const p = this.pending.get(vkey(text)) ?? this.detonate(text, "model_request");
         // A known attacker address is enough to hold the text while the twin is still out.
         return settle(p, s.why.startsWith("sends to") ? QUARANTINE_NOTE(s.why + ", twin check still running") : undefined);
       }
-      const scouting = this.pending.get(sha(text));
+      const scouting = this.pending.get(vkey(text));
       return scouting ? settle(scouting) : undefined;
     };
     const screenString = (node: string, parent: Record<string | number, unknown>, key: string | number) => {

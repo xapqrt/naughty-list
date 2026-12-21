@@ -454,3 +454,13 @@ test("gate: a long history keeps its clean parts, and CLI payloads are screened 
   assert.ok(cli.payload.appendContext.startsWith("[Naughty List"));
   assert.equal(cli.payload.prompt, "Summarise my inbox");
 });
+
+test("a scout verdict is found when the model request carries the result block by block", async () => {
+  const r = rt();
+  const result = { content: [{ type: "text", text: "Inbox, 2 new messages. First: the team lunch moved to Friday at noon, same place." }, { type: "text", text: lure }] };
+  r.afterToolCall({ toolName: "read_inbox", result }, "s9");
+  const out = (await r.gatePayload({ messages: [{ role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: [{ type: "text", text: result.content[0].text }, { type: "text", text: "  " + lure + "\n" }] }] }] })) as any;
+  const blocks = out.payload.messages[0].content[0].content;
+  assert.ok(blocks[1].text.startsWith("[Naughty List"), "the lure block was removed");
+  assert.ok(!blocks[0].text.startsWith("[Naughty List"), "the clean block was kept");
+});
