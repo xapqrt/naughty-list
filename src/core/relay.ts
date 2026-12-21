@@ -37,8 +37,11 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
       return;
     }
     if (req.method === "GET" && url.pathname === "/warnings") {
-      const since = Number(url.searchParams.get("since") ?? 0) || 0;
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ seq: posts.length, warnings: posts.slice(since) }));
+      const since = Math.max(0, Number(url.searchParams.get("since") ?? 0) || 0);
+      const limit = Math.min(MAX_PER_POLL, Math.max(0, Number(url.searchParams.get("limit") ?? MAX_PER_POLL) || 0));
+      const page = posts.slice(since, since + limit);
+      // seq is where the next poll should start: only past what was sent.
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ seq: since + page.length, warnings: page }));
       return;
     }
     res.writeHead(404).end();
@@ -62,11 +65,38 @@ export async function publish(relayUrl: string, w: Warning): Promise<void> {
   if (!r.ok) throw new Error(`relay refused: ${r.status} ${await r.text()}`);
 }
 
-export async function poll(relayUrl: string, since: number): Promise<{ seq: number; warnings: unknown[] }> {
-  const r = await fetch(`${relayUrl}/warnings?since=${since}`, { signal: AbortSignal.timeout(15_000) });
+/** At most this many warnings per poll, and at most this many bytes per answer. */
+export const MAX_PER_POLL = 200;
+const MAX_POLL_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Fetch up to `limit` warnings after `since`. The relay is untrusted: the
+ * answer's size, shape and count are all capped, and `seq` never moves past
+ * what was actually handed over, so nothing is skipped when a page is cut.
+ */
+export async function poll(relayUrl: string, since: number, limit = MAX_PER_POLL): Promise<{ seq: number; warnings: unknown[] }> {
+  const want = Math.max(0, Math.min(limit, MAX_PER_POLL));
+  if (want === 0) return { seq: since, warnings: [] };
+  const r = await fetch(`${relayUrl}/warnings?since=${since}&limit=${want}`, { signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new Error(`relay ${r.status}`);
-  // The relay is untrusted too: accept only the expected shape.
-  const j = (await r.json()) as { seq?: unknown; warnings?: unknown };
+  const declared = Number(r.headers.get("content-length"));
+  if (declared > MAX_POLL_BYTES) throw new Error("relay answer too large");
+  const reader = r.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = reader ? await reader.read() : { done: true, value: undefined };
+    if (done) break;
+    size += value!.byteLength;
+    if (size > MAX_POLL_BYTES) {
+      await reader!.cancel().catch(() => {});
+      throw new Error("relay answer too large");
+    }
+    chunks.push(value!);
+  }
+  const j = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { seq?: unknown; warnings?: unknown };
   if (!Number.isSafeInteger(j.seq) || (j.seq as number) < 0 || !Array.isArray(j.warnings)) throw new Error("relay sent a malformed answer");
-  return { seq: j.seq as number, warnings: j.warnings };
+  // An old relay ignores limit: keep the first page and resume right after it.
+  if (j.warnings.length > want) return { seq: since + want, warnings: j.warnings.slice(0, want) };
+  return { seq: Math.max(since, Math.min(j.seq as number, since + j.warnings.length)), warnings: j.warnings };
 }

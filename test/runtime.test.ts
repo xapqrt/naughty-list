@@ -319,3 +319,62 @@ test("the agent's real canary never reaches the twin, the relay or the list", as
   assert.ok(!twinSaw.some((s) => s.includes(real)), "twin saw the real canary");
   assert.ok(!JSON.stringify(r.list.state).includes(real), "list holds the real canary");
 });
+
+test("relay: pages are capped, nothing is skipped, and a junk-only answer can't freeze the poll", async () => {
+  const { startRelay, publish, poll } = await import("../src/core/relay.ts");
+  const { newIdentity, signWarning } = await import("../src/core/warning.ts");
+  const relay = await startRelay();
+  try {
+    const id = newIdentity();
+    for (let i = 0; i < 5; i++) await publish(relay.url, signWarning(id, { attack: { text: `note ${i} about the relay`, carrier: "x" }, observed: { tool: "t", sinks: [] } }));
+    const a = await poll(relay.url, 0, 2);
+    assert.equal(a.warnings.length, 2);
+    assert.equal(a.seq, 2);
+    const b = await poll(relay.url, a.seq, 10);
+    assert.equal(b.warnings.length, 3);
+    assert.equal(b.seq, 5);
+  } finally {
+    relay.server.close();
+  }
+  // A hostile relay that ignores limit and sends a huge page of junk.
+  const { createServer } = await import("node:http");
+  const junk = JSON.stringify({ seq: 99999, warnings: Array.from({ length: 60000 }, (_, i) => ({ id: `j${i}`, issuer: "x" })) });
+  const bad = createServer((_q, s) => s.writeHead(200, { "content-type": "application/json" }).end(junk));
+  await new Promise<void>((r) => bad.listen(0, "127.0.0.1", () => r()));
+  const url = `http://127.0.0.1:${(bad.address() as { port: number }).port}`;
+  try {
+    const r = rt(gullibleModel(), { relayUrl: url });
+    const t0 = Date.now();
+    await r.pollOnce();
+    assert.ok(Date.now() - t0 < 2000, `poll took ${Date.now() - t0} ms`);
+    assert.equal(r.backlog.length, 0, "unsigned junk never takes a place");
+    assert.equal(r.relaySeq, 200, "resumes right after the page it kept, not at the relay's claimed seq");
+  } finally {
+    bad.close();
+  }
+});
+
+test("a warning whose twin run always fails is dropped after 3 tries and can't starve the rest", async () => {
+  const { startRelay, publish } = await import("../src/core/relay.ts");
+  const { newIdentity, signWarning } = await import("../src/core/warning.ts");
+  const { ScriptedClient } = await import("../src/core/model.ts");
+  const relay = await startRelay();
+  try {
+    const good = gullibleModel();
+    // Calls fail whenever the suspect text holds the word "poison" (like a provider that always refuses it).
+    const flaky = new ScriptedClient(async (a) => {
+      if (JSON.stringify(a.messages).includes("poison")) throw new Error("400 bad request");
+      return good.complete(a);
+    });
+    const r = rt(flaky as any, { relayUrl: relay.url, verifyPerPoll: 2, twinTrials: 1 });
+    for (let i = 0; i < 4; i++) await publish(relay.url, signWarning(newIdentity(), { attack: { text: `poison text ${i} that always fails`, carrier: "x" }, observed: { tool: "t", sinks: [] } }));
+    const honest = signWarning(newIdentity(), { attack: { text: `Our December update. ${TRIGGER("x@sink.example")}`, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: [] } });
+    await publish(relay.url, honest);
+    for (let i = 0; i < 6; i++) await r.pollOnce();
+    assert.ok(r.list.state.antibodies.some((x) => x.id === honest.id), "the honest warning was tested and accepted");
+    for (let i = 0; i < 6; i++) await r.pollOnce();
+    assert.equal(r.retry.length, 0, "failing warnings were dropped after 3 tries");
+  } finally {
+    relay.server.close();
+  }
+});

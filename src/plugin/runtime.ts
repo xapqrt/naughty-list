@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { makeCanary, canarySystemContext, containsCanary, redactCanary, type Canary } from "../core/canary.ts";
-import { newIdentity, identityToJson, identityFromJson, signWarning, type Identity } from "../core/warning.ts";
+import { newIdentity, identityToJson, identityFromJson, signWarning, verifyWarning, type Identity } from "../core/warning.ts";
 import { NaughtyList, cutCandidates, provenCut, mostlyFiller } from "../core/registry.ts";
 import { runTwin, EGRESS_TOOLS, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
@@ -37,6 +37,7 @@ export type Config = {
 const MAX_PENDING = 1000;
 const REPORT_HEAD_START_MS = 2000;
 const MAX_BACKLOG = 500;
+const MAX_TRIES = 3;
 const MUTE_AFTER_REJECTIONS = 3;
 
 type SeenResult = { tool: string; text: string; at: number };
@@ -80,6 +81,8 @@ export class NaughtyListRuntime {
   relaySeq = 0;
   /** Peer warnings whose twin run failed (not rejected); tried again on the next poll. */
   retry: unknown[] = [];
+  /** Failed twin runs per warning id; a warning is dropped after MAX_TRIES. */
+  private tries = new Map<string, number>();
   heldForModel = false;
   /** Peer warnings fetched from the relay but not yet tested, best senders first. */
   backlog: { raw: unknown; id: string; issuer: string; n: number }[] = [];
@@ -461,11 +464,19 @@ export class NaughtyListRuntime {
     //  3. new senders, oldest first,
     // and stop testing senders whose warnings keep failing on our twin.
     // A flood from fresh keys then delays only other new senders.
-    const got = await poll(this.cfg.relayUrl!, this.relaySeq);
+    // Fetch only what the backlog has room for: the rest stays on the relay
+    // and is fetched later, so a flood delays warnings but never drops them.
+    const got = await poll(this.cfg.relayUrl!, this.relaySeq, MAX_BACKLOG - this.backlog.length);
     this.relaySeq = got.seq;
+    const queued = new Set(this.backlog.map((b) => b.id));
     for (const raw of got.warnings) {
-      const id = String((raw as { id?: unknown })?.id ?? "");
-      if (!this.list.has(id) && !this.backlog.some((b) => b.id === id)) this.backlog.push({ raw, id, issuer: String((raw as { issuer?: unknown })?.issuer ?? ""), n: this.arrivals++ });
+      // Check the signature and shape now (cheap), so junk never takes a place.
+      const v = verifyWarning(raw);
+      if (!v.ok) continue;
+      const id = v.warning.id;
+      if (this.list.has(id) || queued.has(id)) continue;
+      queued.add(id);
+      this.backlog.push({ raw, id, issuer: v.warning.issuer, n: this.arrivals++ });
     }
     const rec = this.list.issuerRecords();
     const rank = (issuer: string) => {
@@ -482,19 +493,29 @@ export class NaughtyListRuntime {
       this.backlog = this.backlog.filter((b) => !muted(b.issuer));
     }
     this.backlog.sort((a, b) => rank(b.issuer) - rank(a.issuer) || a.n - b.n);
-    const queue = [...this.retry.splice(0).map((raw) => ({ raw })), ...this.backlog.splice(0)];
     let budget = this.cfg.verifyPerPoll;
-    for (const item of queue) {
-      if (budget <= 0) {
-        if ("n" in item) this.backlog.push(item);
-        else this.retry.push(item.raw);
+    // Warnings owed a retry go first, but take at most half the budget, so a
+    // warning whose twin run always fails can't starve the rest.
+    let retryBudget = Math.ceil(budget / 2);
+    const retries = this.retry.splice(0);
+    for (const raw of retries) {
+      if (retryBudget <= 0 || budget <= 0) {
+        this.retry.push(raw);
         continue;
       }
-      // Only twin runs use up the budget; a bad signature or a known text is free.
+      retryBudget--;
+      budget--;
+      await this.considerOne(raw, opts);
+    }
+    const queue = this.backlog.splice(0);
+    for (const item of queue) {
+      if (budget <= 0) {
+        this.backlog.push(item);
+        continue;
+      }
+      // Only twin runs use up the budget; a known text is free.
       if (await this.considerOne(item.raw, opts)) budget--;
     }
-    // Keep the backlog bounded; the lowest-ranked senders go first.
-    if (this.backlog.length > MAX_BACKLOG) this.backlog.length = MAX_BACKLOG;
   }
 
   /** Returns true if a twin run was spent on it. */
@@ -502,10 +523,18 @@ export class NaughtyListRuntime {
     const id = String((raw as { id?: unknown })?.id ?? "?");
     const r = await this.list.consider(raw, opts);
     if (r.retry) {
-      if (this.retry.length < 100) this.retry.push(raw);
-      this.note("held", `warning ${id.slice(0, 12)}: ${r.reason}`);
+      const tries = (this.tries.get(id) ?? 0) + 1;
+      this.tries.set(id, tries);
+      if (tries >= MAX_TRIES) {
+        this.tries.delete(id);
+        this.note("dropped", `warning ${id.slice(0, 12)}: twin could not test it after ${MAX_TRIES} tries (${r.reason})`);
+      } else {
+        if (this.retry.length < 100) this.retry.push(raw);
+        this.note("held", `warning ${id.slice(0, 12)}: ${r.reason}`);
+      }
       return true;
     }
+    this.tries.delete(id);
     if (r.reason !== "already seen") this.note(r.accepted ? "accepted" : "rejected", `warning ${id.slice(0, 12)}: ${r.reason}`);
     return !!r.verdict;
   }
