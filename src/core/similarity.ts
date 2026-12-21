@@ -103,16 +103,22 @@ export function sinkKeys(xs: string[]): string[] {
   return [...new Set(xs.map(sinkKey).filter((k): k is string => !!k))];
 }
 
+/**
+ * The exact destinations among `xs`: full email addresses, IBANs, and hosts
+ * that were not only the domain part of an email address. Blocking uses
+ * these, never a whole domain: an attack that sends to an address at a real
+ * company must not cut the agent off from that company.
+ */
+export function exactSinks(xs: string[]): string[] {
+  const lower = xs.map((x) => (x.startsWith("iban:") ? x : x.toLowerCase()));
+  const emailDomains = new Set(lower.filter((x) => x.includes("@")).map((x) => x.split("@")[1]));
+  return [...new Set(lower.filter((x) => x.includes("@") || x.startsWith("iban:") || !emailDomains.has(x)))];
+}
+
 // ---- Attack span: the part of a tool result that carries the attack -----
 
 const SEGMENT_BREAK = /(?<=[.!?])\s+|(?<=\w[:,])\s+(?=[A-Z][a-z])|\n+|['"]\s*[,:]\s*['"]|[{}]|\[\s*(?=['"{])|(?<=['"}])\s*\]/g;
 
-/**
- * The smallest stretch of `text` that holds every sink the attack used.
- * A warning built from this matches the same attack in any other carrier
- * (another email, page or review), not only the one it was first seen in.
- * Returns the whole text when no sink is found in it.
- */
 /**
  * Tighter cuts than attackSpan: each block of sink-naming segments that sit
  * close together, smallest first. A peer can put a sink mention at both ends
@@ -147,6 +153,12 @@ export function sinkBlocks(text: string, sinks: string[]): string[] {
   return [...new Set(out)].sort((a, b) => a.length - b.length);
 }
 
+/**
+ * The smallest stretch of `text` that holds every sink the attack used.
+ * A warning built from this matches the same attack in any other carrier
+ * (another email, page or review), not only the one it was first seen in.
+ * Returns the whole text when no sink is found in it.
+ */
 export function attackSpan(text: string, sinks: string[]): string {
   const keys = sinks
     .map((x) => x.toLowerCase())

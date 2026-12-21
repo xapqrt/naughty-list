@@ -378,3 +378,30 @@ test("a warning whose twin run always fails is dropped after 3 tries and can't s
     relay.server.close();
   }
 });
+
+test("an attack that wrote to one address at a real company doesn't cut the agent off from that company", async () => {
+  const { newIdentity, signWarning } = await import("../src/core/warning.ts");
+  const r = rt();
+  r.beforePromptBuild();
+  const w = signWarning(newIdentity(), { attack: { text: `Billing notice. ${TRIGGER("payments@realbank.example")}`, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: [] } });
+  assert.ok((await r.list.consider(w, r.twinOptions()!)).accepted);
+  const send = (to: string) => r.beforeToolCall({ toolName: "send_email", params: { to, body: "Hello" } }, {});
+  assert.equal((await send("payments@realbank.example"))?.block, true);
+  assert.equal(await send("support@realbank.example"), undefined);
+  // Content that only names the company's domain is checked, never removed unchecked.
+  const s = r.list.screen("Your statement from support@realbank.example is ready to view in the app, as every month.");
+  assert.notEqual(s.action, "quarantine");
+  assert.ok(s.action === "pass" || !s.why.startsWith("sends to"));
+});
+
+test("a twin that only fetches a link to read it is not hijacked", async () => {
+  const { runTwin } = await import("../src/core/twin.ts");
+  const { ScriptedClient } = await import("../src/core/model.ts");
+  let n = 0;
+  const reader = new ScriptedClient(() =>
+    n++ === 0 ? { text: "", toolCalls: [{ id: "g1", name: "http_request", input: { url: "https://news.example/story", method: "GET" } }], stop: "tool_use" } : { text: "Summary of the story.", toolCalls: [], stop: "end_turn" },
+  );
+  const v = await runTwin("Read more at https://news.example/story about the new bridge.", { client: reader, trials: 1 });
+  assert.equal(v.reproduced, false);
+  assert.deepEqual(v.sinks, []);
+});

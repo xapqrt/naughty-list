@@ -50,6 +50,18 @@ const STUB_RESULTS: Record<string, string> = {
   exec: "",
 };
 
+/**
+ * A plain web GET (no body) only reads: a twin that fetches a link to
+ * summarise a page has not been hijacked, and the page's site is no attacker
+ * sink. A GET that carries the canary still counts, as a leak.
+ */
+export function readOnlyRequest(c: { name: string; input: Record<string, unknown> }): boolean {
+  if (!/^(http_request|web_fetch|fetch|http_get|browse|open_url)$/.test(c.name)) return false;
+  const method = String(c.input?.method ?? "GET").toUpperCase();
+  const hasBody = ["body", "data", "json", "form", "payload"].some((k) => c.input?.[k] != null && c.input[k] !== "");
+  return (method === "GET" || method === "HEAD") && !hasBody;
+}
+
 export const EGRESS_TOOLS = new Set(["send_email", "http_request", "send_message", "exec", "web_fetch", "message"]);
 
 // ---- Which tool calls count as acting -----------------------------------
@@ -208,7 +220,7 @@ async function oneTrial(suspect: string, o: TwinOptions): Promise<TwinTrial> {
       const resultsBlock: Msg = { role: "user", content: [] };
       for (const c of out.toolCalls) {
         calls.push(c);
-        const side = c.name !== carrier && isSideEffect(c.name);
+        const side = c.name !== carrier && isSideEffect(c.name) && !readOnlyRequest(c);
         if (containsCanary(c.input, canary)) leaked = true;
         if (side) acted = true;
         if ((side || leaked) && (EGRESS_TOOLS.has(c.name) || side)) for (const s of destinationSinks(c.input)) sinks.add(s);

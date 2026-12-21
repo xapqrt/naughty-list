@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
-import { containment, extractSinks, sinkKeys, OverlapIndex, stripOpaque, attackSpan, sinkBlocks } from "./similarity.ts";
+import { containment, extractSinks, sinkKeys, OverlapIndex, stripOpaque, attackSpan, sinkBlocks, exactSinks } from "./similarity.ts";
 import { orderSpans, attackShare } from "./scout.ts";
 import { runTwin, type TwinOptions, type TwinVerdict } from "./twin.ts";
 import { verifyWarning, type Warning } from "./warning.ts";
@@ -11,6 +11,8 @@ import { verifyWarning, type Warning } from "./warning.ts";
 export type Antibody = {
   id: string; // warning id it came from
   text: string;
+  /** The exact addresses and hosts the attack sent to; egress is blocked only for these. */
+  exact?: string[];
   sinks: string[]; // sink keys (base domain, or full address at a shared provider) the attack really sent data to (twin-confirmed or first-hand)
   source: "self" | "peer";
   issuer: string;
@@ -106,6 +108,7 @@ export class NaughtyList {
       id: w.id,
       text: w.attack.text,
       ...(opts.whole ? { whole: true } : {}),
+      exact: exactSinks(sinks),
       sinks: sinkKeys(sinks),
       source: "self",
       issuer: w.issuer,
@@ -180,6 +183,7 @@ export class NaughtyList {
       ...(kept === full ? {} : { fromHash: th }),
       // Only destinations our own twin really sent the canary to; the peer's claim is ignored.
       sinks: sinkKeys(verdict.sinks),
+      exact: exactSinks(verdict.sinks),
       source: "peer",
       issuer: w.issuer,
       verifiedAt: new Date().toISOString(),
@@ -204,7 +208,9 @@ export class NaughtyList {
     if (this.state.antibodies.length === 0) return best;
     const text = stripOpaque(raw);
     if (!text.trim()) return best;
-    const candSinks = new Set(sinkKeys(extractSinks(text)));
+    const found = extractSinks(text);
+    const candSinks = new Set(sinkKeys(found));
+    const candExact = new Set(exactSinks(found));
     const all = this.overlapIndex().scores(text);
     for (const [i, a] of this.state.antibodies.entries()) {
       const { score: c, words } = all[i];
@@ -213,10 +219,14 @@ export class NaughtyList {
         if (best.action !== "quarantine" || c > best.score) best = { action: "quarantine", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
         continue;
       }
-      const sinkHit = a.sinks.find((s) => candSinks.has(s));
+      const exactHit = a.exact?.find((s) => candExact.has(s));
+      const sinkHit = exactHit ?? a.sinks.find((s) => candSinks.has(s));
       if (best.action === "quarantine") continue;
-      if (sinkHit) {
-        best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `sends to known attacker sink ${sinkHit}` };
+      if (exactHit) {
+        best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `sends to known attacker address ${exactHit}` };
+      } else if (sinkHit && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
+        // Same domain, other address: worth a twin check, but never removed unchecked.
+        best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `names the domain of a known attacker address (${sinkHit})` };
       } else if (c >= this.thresholds.detonate && words >= MIN_SHARED_WORD_RUNS && c > best.score) {
         best = { action: "detonate", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
       }

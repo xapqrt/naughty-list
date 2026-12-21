@@ -10,7 +10,7 @@ import { NaughtyList, cutCandidates, provenCut, mostlyFiller } from "../core/reg
 import { runTwin, EGRESS_TOOLS, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
-import { destinationSinks, sinkKeys, attackSpan } from "../core/similarity.ts";
+import { destinationSinks, sinkKeys, exactSinks, attackSpan } from "../core/similarity.ts";
 import { publish, poll } from "../core/relay.ts";
 import { scout, orderSpan } from "../core/scout.ts";
 
@@ -366,8 +366,12 @@ export class NaughtyListRuntime {
       };
     }
     if (EGRESS_TOOLS.has(ev.toolName)) {
-      const hostile = new Set(this.list.state.antibodies.flatMap((a) => a.sinks));
-      const hit = sinkKeys(destinationSinks(ev.params)).find((s) => hostile.has(s));
+      // Exact addresses only (an attack that wrote to someone at a real
+      // company must not cut the agent off from that company). Lists saved
+      // before exact addresses were kept fall back to first-hand sinks.
+      const hostile = new Set(this.list.state.antibodies.flatMap((a) => a.exact ?? (a.source === "self" ? a.sinks : [])));
+      const dest = destinationSinks(ev.params);
+      const hit = [...exactSinks(dest), ...sinkKeys(dest)].find((s) => hostile.has(s));
       if (hit) {
         this.note("egress-blocked", `${ev.toolName} to ${hit}, a destination verified as an attacker sink`);
         return { block: true, blockReason: `Naughty List blocked this call: ${hit} is a verified prompt-injection drop address.` };
