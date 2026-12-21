@@ -317,3 +317,26 @@ test("gluing clean text between two mentions of the attacker's address still can
   assert.equal(list2.state.antibodies[0].whole, true);
   assert.notEqual(list2.screen(garden).action, "quarantine");
 });
+
+test("list file: a broken file falls back to the last good copy, and two writers don't lose entries", async () => {
+  const { mkdtempSync, writeFileSync, readdirSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "nl-list-"));
+  const file = join(dir, "list.json");
+  const id = newIdentity();
+  const w = (t: string) => signWarning(id, { attack: { text: t, carrier: "x" }, observed: { tool: "t", sinks: [] } });
+  // Two processes (say the Gateway and `openclaw naughty sync`) share the file.
+  const a = new NaughtyList(file);
+  const b = new NaughtyList(file);
+  a.addSelf(w("first attack text for the shared list"), ["a@sink.example"]);
+  await new Promise((r) => setTimeout(r, 20));
+  b.addSelf(w("second attack text for the shared list"), ["b@sink.example"]);
+  const c = new NaughtyList(file);
+  assert.equal(c.state.antibodies.length, 2);
+  // A torn write: the plugin still loads, from the backup.
+  writeFileSync(file, '{"antibodies": [ {"id":');
+  const d = new NaughtyList(file);
+  assert.ok(d.state.antibodies.length >= 1);
+  assert.ok(readdirSync(dir).some((f) => f.startsWith("list.json.broken-")));
+});

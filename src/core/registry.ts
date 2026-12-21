@@ -1,6 +1,6 @@
 // The local Naughty List: attacks this agent has itself confirmed, either
 // because it was hit, or because a peer's warning reproduced on its twin.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, copyFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { containment, extractSinks, sinkKeys, OverlapIndex, stripOpaque, attackSpan, sinkBlocks, exactSinks } from "./similarity.ts";
@@ -80,22 +80,70 @@ export const DEFAULT_THRESHOLDS: Thresholds = { quarantine: 0.5, detonate: 0.15 
 
 type State = { antibodies: Antibody[]; rejected: Rejection[]; seen: string[] };
 
+const stampOf = (f: string) => {
+  if (!existsSync(f)) return "";
+  const st = statSync(f);
+  return `${st.ino}:${st.mtimeMs}:${st.size}`;
+};
+
+/** The saved list, or undefined if the file is missing, unreadable or the wrong shape. */
+function readState(file: string): State | undefined {
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8")) as State;
+    if (!j || !Array.isArray(j.antibodies) || !Array.isArray(j.rejected) || !Array.isArray(j.seen)) return undefined;
+    if (!j.antibodies.every((a) => a && typeof a.id === "string" && typeof a.text === "string" && Array.isArray(a.sinks))) return undefined;
+    return j;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Ours plus anything another process saved that we don't have yet. */
+function mergeStates(ours: State, disk: State): State {
+  const byId = <T extends { id: string }>(a: T[], b: T[]) => [...a, ...b.filter((x) => !a.some((y) => y.id === x.id))];
+  return {
+    antibodies: byId(ours.antibodies, disk.antibodies),
+    rejected: byId(ours.rejected, disk.rejected).slice(-MAX_REJECTED),
+    seen: [...new Set([...disk.seen, ...ours.seen])].slice(-MAX_SEEN),
+  };
+}
+
 export class NaughtyList {
   state: State = { antibodies: [], rejected: [], seen: [] };
   private file?: string;
   thresholds: Thresholds;
+  /** Inode and mtime of the file as we last wrote or read it (each save makes a new inode). */
+  private stamp = "";
   constructor(file?: string, thresholds: Thresholds = DEFAULT_THRESHOLDS) {
     this.file = file;
     this.thresholds = thresholds;
-    if (file && existsSync(file)) this.state = JSON.parse(readFileSync(file, "utf8"));
+    if (!file || !existsSync(file)) return;
+    // A broken list file must not stop the plugin from loading: fall back to
+    // the last good copy, and keep the broken one aside for a look.
+    const loaded = readState(file) ?? readState(file + ".bak");
+    if (!readState(file)) renameSync(file, `${file}.broken-${Date.now()}`);
+    if (loaded) this.state = loaded;
+    this.stamp = stampOf(file);
   }
 
+  /**
+   * Write the list. `openclaw naughty sync` and the Gateway can share one
+   * state folder, so if someone else wrote the file since we last did, merge
+   * their entries in first instead of writing over them.
+   */
   save() {
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
-    const tmp = this.file + ".tmp";
+    if (existsSync(this.file) && stampOf(this.file) !== this.stamp) {
+      const disk = readState(this.file);
+      if (disk) this.state = mergeStates(this.state, disk);
+    }
+    const tmp = `${this.file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
     writeFileSync(tmp, JSON.stringify(this.state, null, 2));
+    if (existsSync(this.file)) copyFileSync(this.file, this.file + ".bak");
     renameSync(tmp, this.file);
+    this.index = undefined;
+    this.stamp = stampOf(this.file);
   }
 
   has(id: string) {
