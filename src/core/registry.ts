@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
-import { containment, extractSinks, sinkKeys, OverlapIndex, looksOpaque, attackSpan } from "./similarity.ts";
+import { containment, extractSinks, sinkKeys, OverlapIndex, stripOpaque, attackSpan } from "./similarity.ts";
 import { orderSpans } from "./scout.ts";
 import { runTwin, type TwinOptions, type TwinVerdict } from "./twin.ts";
 import { verifyWarning, type Warning } from "./warning.ts";
@@ -184,9 +184,11 @@ export class NaughtyList {
     return this.index.ix;
   }
 
-  screen(text: string): ScreenResult {
+  screen(raw: string): ScreenResult {
     let best: ScreenResult = { action: "pass", score: 0 };
-    if (this.state.antibodies.length === 0 || looksOpaque(text)) return best;
+    if (this.state.antibodies.length === 0) return best;
+    const text = stripOpaque(raw);
+    if (!text.trim()) return best;
     const candSinks = new Set(sinkKeys(extractSinks(text)));
     const all = this.overlapIndex().scores(text);
     for (const [i, a] of this.state.antibodies.entries()) {

@@ -198,11 +198,14 @@ export class OverlapIndex {
   }
 }
 
-/** Long strings with no spaces that are all base64 or hex: images, files, keys. No model reads these as instructions. */
-export function looksOpaque(s: string): boolean {
-  if (s.length < 4096) return false;
-  const head = s.slice(0, 4096);
-  return !/\s/.test(head) && /^[A-Za-z0-9+/=_-]+$/.test(head);
+/**
+ * Long runs with no spaces that are all base64 or hex (images, files, keys)
+ * are taken out before screening: no model reads them as instructions, and
+ * shingling a megabyte of them is slow. Only the runs go, never the text
+ * around them, so filler can't be used to skip the screen.
+ */
+export function stripOpaque(s: string): string {
+  return s.length < 512 ? s : s.replace(/[A-Za-z0-9+/=_-]{512,}/g, " ");
 }
 
 export type Sketch = number[];
