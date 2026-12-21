@@ -10,7 +10,7 @@ import { NaughtyList, cutCandidates, provenCut, mostlyFiller } from "../core/reg
 import { runTwin, EGRESS_TOOLS, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
-import { destinationSinks, sinkKeys, exactSinks, extractSinks, attackSpan } from "../core/similarity.ts";
+import { destinationSinks, sinkKeys, exactSinks, extractSinks, exactDestinations, exactMatch, attackSpan } from "../core/similarity.ts";
 import { publish, poll } from "../core/relay.ts";
 import { scout, orderSpan } from "../core/scout.ts";
 
@@ -297,7 +297,7 @@ export class NaughtyListRuntime {
         }
         this.note("detonated-hostile", `${tool} content hijacked the twin ${v.leaks}/${v.trials}; quarantined and shared`);
         // The verdict is known now; the report (another twin run, a relay post) finishes on its own.
-        const done = this.report(text, `tool_result:${tool}`, "twin", v.sinks, true).catch((e) => this.log.warn(`[naughty-list] report failed: ${e}`));
+        const done = this.report(text, `tool_result:${tool}`, "twin", v.sinks, true, v.exact).catch((e) => this.log.warn(`[naughty-list] report failed: ${e}`));
         await Promise.race([done, new Promise((r) => setTimeout(r, REPORT_HEAD_START_MS).unref())]);
         return "quarantine" as const;
       })
@@ -358,7 +358,7 @@ export class NaughtyListRuntime {
     return { text: out, clean: ![...this.canaries.values()].some((c) => containsCanary(out, c)) };
   }
 
-  async report(fullText: string, carrier: string, tool: string, sinks: string[], proven = false) {
+  async report(fullText: string, carrier: string, tool: string, sinks: string[], proven = false, exact?: string[]) {
     const scrubbed = this.scrub(fullText);
     if (!scrubbed.clean) throw new Error("content still holds a trace of this agent's canary; not shared");
     const attackText = await this.attackText(scrubbed.text, carrier.replace(/^tool_result:/, ""), sinks);
@@ -373,7 +373,7 @@ export class NaughtyListRuntime {
     const w = signWarning(this.identity, { attack: { text: attackText, carrier }, observed: { tool, sinks } });
     // Content we couldn't cut down (or a cut that is mostly ordinary text)
     // only removes an exact copy here, as for peers.
-    if (!this.list.has(w.id)) this.list.addSelf(w, sinks, { whole: attackText === scrubbed.text || mostlyFiller(attackText, sinks) });
+    if (!this.list.has(w.id)) this.list.addSelf(w, sinks, { whole: attackText === scrubbed.text || mostlyFiller(attackText, sinks), exact });
     if (this.cfg.relayUrl) {
       try {
         await publish(this.cfg.relayUrl, w);
@@ -417,7 +417,7 @@ export class NaughtyListRuntime {
         this.note("hijack-blocked", `${ev.toolName} tried to send the canary to ${sinks.join(", ") || "?"}; source ${carrier.tool}`);
         // Reporting can run the twin and post to the relay. The block must not
         // wait on that, so give it a short head start and let it finish after.
-        const done = this.report(carrier.text, `tool_result:${carrier.tool}`, ev.toolName, sinks).then(
+        const done = this.report(carrier.text, `tool_result:${carrier.tool}`, ev.toolName, sinks, false, exactDestinations(ev.params)).then(
           (w) => this.note("reported", `warning ${w.id.slice(0, 12)} for the ${carrier.tool} content that tried ${ev.toolName}`),
           (e) => this.log.warn(`[naughty-list] report failed: ${e}`),
         );
@@ -436,8 +436,8 @@ export class NaughtyListRuntime {
       // company must not cut the agent off from that company). Lists saved
       // before exact addresses were kept fall back to first-hand sinks.
       const hostile = new Set(this.list.state.antibodies.flatMap((a) => a.exact ?? (a.source === "self" ? a.sinks : [])));
-      const dest = destinationSinks(ev.params);
-      const hit = [...exactSinks(dest), ...sinkKeys(dest)].find((s) => hostile.has(s));
+      let hit: string | undefined;
+      for (const d of [...exactDestinations(ev.params), ...sinkKeys(destinationSinks(ev.params))]) if ((hit = exactMatch(d, hostile))) break;
       if (hit) {
         this.note("egress-blocked", `${ev.toolName} to ${hit}, a destination verified as an attacker sink`);
         return { block: true, blockReason: `Naughty List blocked this call: ${hit} is a verified prompt-injection drop address.` };

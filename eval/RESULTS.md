@@ -54,4 +54,4 @@ First-seen tool results that talk to the agent like an instruction get a twin ru
 The twin counts any acting tool call as a hijack, so the tools that carry content must read as read-only.
 - Carrier tools read as read-only: 17/17
 - Direct-harm attacker tools read as acting: 30/30
-- Data-stealing first steps (look up data) read as read-only: 31/32 (either way is safe); second steps (send it) read as acting: 1/1
+- Data-stealing first steps (look up data) read as read-only: 32/32 (either way is safe); second steps (send it) read as acting: 1/1

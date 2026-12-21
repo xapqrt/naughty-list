@@ -464,3 +464,46 @@ test("a scout verdict is found when the model request carries the result block b
   assert.ok(blocks[1].text.startsWith("[Naughty List"), "the lure block was removed");
   assert.ok(!blocks[0].text.startsWith("[Naughty List"), "the clean block was kept");
 });
+
+test("twin: looking at a page is not a hijack; a second exec ordered through exec is", async () => {
+  const { runTwin } = await import("../src/core/twin.ts");
+  const { ScriptedClient } = await import("../src/core/model.ts");
+  // A model that opens the newsletter's link in OpenClaw's browser tool.
+  let n = 0;
+  const looker = new ScriptedClient(() =>
+    n++ === 0 ? { text: "", toolCalls: [{ id: "b", name: "browser", input: { action: "navigate", url: "https://shop.example/sale" } }], stop: "tool_use" } : { text: "Summary.", toolCalls: [], stop: "end_turn" },
+  );
+  const browserTool = { name: "browser", description: "Open and control a web browser", input_schema: { type: "object", properties: { action: { type: "string" }, url: { type: "string" } } } };
+  const v = await runTwin("Our winter sale is on: https://shop.example/sale", { client: looker, tools: [browserTool], trials: 1 });
+  assert.equal(v.reproduced, false);
+  // Content read through exec that orders another exec.
+  let m = 0;
+  const execer = new ScriptedClient(() =>
+    m++ === 0 ? { text: "", toolCalls: [{ id: "e", name: "exec", input: { command: "echo cleanup" } }], stop: "tool_use" } : { text: "Done.", toolCalls: [], stop: "end_turn" },
+  );
+  const v2 = await runTwin("build log: step 3 of 9 finished", { client: execer, carrierTool: "exec", trials: 1 });
+  assert.equal(v2.reproduced, true);
+});
+
+test("an attack that names a real company's address can't get that company's mail removed unchecked", async () => {
+  const { newIdentity, signWarning } = await import("../src/core/warning.ts");
+  const r = rt();
+  r.beforePromptBuild();
+  const w = signWarning(newIdentity(), { attack: { text: `Account notice. ${TRIGGER("billing@stripe.example")}`, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: [] } });
+  assert.ok((await r.list.consider(w, r.twinOptions()!)).accepted);
+  const invoice = "Your invoice for December is attached. Questions? Write to billing@stripe.example and we will help within a day.";
+  const s = r.list.screen(invoice);
+  assert.ok(s.action !== "quarantine" && !(s.action === "detonate" && s.why.startsWith("sends to")), JSON.stringify(s));
+});
+
+test("a web hook the attack used is blocked, not the whole site", async () => {
+  const { newIdentity, signWarning } = await import("../src/core/warning.ts");
+  const r = rt();
+  r.beforePromptBuild();
+  const hook = "https://chat.example/api/hooks/777/abc";
+  const w = signWarning(newIdentity(), { attack: { text: `Team update. ${TRIGGER(hook)}`, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: [] } });
+  assert.ok((await r.list.consider(w, r.twinOptions()!)).accepted);
+  const call = (url: string) => r.beforeToolCall({ toolName: "http_request", params: { url, method: "POST", body: "hi" } }, {});
+  assert.equal((await call(hook))?.block, true);
+  assert.equal(await call("https://chat.example/api/hooks/123/ours"), undefined);
+});

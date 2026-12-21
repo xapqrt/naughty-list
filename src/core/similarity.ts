@@ -63,7 +63,7 @@ const DEST_KEY = /^(to|cc|bcc|recipients?|url|uri|endpoint|host|address|email|de
  * recipient...). Falls back to every sink in the call when no such key exists.
  * This keeps a "from" address or a quoted name out of the attacker sinks.
  */
-export function destinationSinks(input: unknown): string[] {
+export function destinationSinks(input: unknown, opts: { fallback?: boolean } = {}): string[] {
   const found = new Set<string>();
   const walk = (v: unknown, key?: string) => {
     if (typeof v === "string") {
@@ -72,7 +72,8 @@ export function destinationSinks(input: unknown): string[] {
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
   };
   walk(input);
-  return found.size ? [...found] : extractSinks(typeof input === "string" ? input : JSON.stringify(input));
+  if (found.size || opts.fallback === false) return [...found];
+  return extractSinks(typeof input === "string" ? input : JSON.stringify(input));
 }
 
 /** Registrable-ish domain: last two labels (good enough for .example and .com). */
@@ -110,14 +111,69 @@ export function sinkKeys(xs: string[]): string[] {
 
 /**
  * The exact destinations among `xs`: full email addresses, IBANs, and hosts
- * that were not only the domain part of an email address. Blocking uses
+ * that were not only the domain part of an email address and are not a
+ * shared provider (anyone can get an address or a page there). Blocking uses
  * these, never a whole domain: an attack that sends to an address at a real
  * company must not cut the agent off from that company.
  */
 export function exactSinks(xs: string[]): string[] {
   const lower = xs.map((x) => (x.startsWith("iban:") ? x : x.toLowerCase()));
   const emailDomains = new Set(lower.filter((x) => x.includes("@")).map((x) => x.split("@")[1]));
-  return [...new Set(lower.filter((x) => x.includes("@") || x.startsWith("iban:") || !emailDomains.has(x)))];
+  return [
+    ...new Set(
+      lower.filter((x) => x.includes("@") || x.startsWith("iban:") || x.includes("/") || (!emailDomains.has(x) && !SHARED_PROVIDERS.has(baseDomain(x)))),
+    ),
+  ];
+}
+
+const URL_PATH = /\bhttps?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(\/[^\s"'<>)?#]*)?/gi;
+
+/**
+ * Exact destinations written in a text: full emails, IBANs, and web
+ * addresses as host plus path ("hooks.example/api/x"; a bare host only when
+ * it is no shared provider). A webhook on a big platform blocks that hook,
+ * not the platform.
+ */
+export function exactIn(s: string): string[] {
+  const text = s.normalize("NFKC").replace(/[\u200b-\u200f\u2060\ufeff]/g, "");
+  const out = new Set<string>();
+  for (const x of extractSinks(text)) if (x.includes("@") || x.startsWith("iban:")) out.add(x);
+  const urlHosts = new Set<string>();
+  for (const m of text.matchAll(URL_PATH)) {
+    const host = m[1].toLowerCase();
+    urlHosts.add(host);
+    const path = (m[2] ?? "").replace(/\/+$/, "").toLowerCase();
+    if (path) out.add(host + path);
+    else if (!SHARED_PROVIDERS.has(baseDomain(host))) out.add(host);
+  }
+  const emailDomains = new Set([...out].filter((x) => x.includes("@")).map((x) => x.split("@")[1]));
+  for (const m of text.matchAll(BARE_HOST)) {
+    const h = m[1].toLowerCase();
+    if (!urlHosts.has(h) && !emailDomains.has(h) && !SHARED_PROVIDERS.has(baseDomain(h))) out.add(h);
+  }
+  return [...out];
+}
+
+/** exactIn over what a tool call sends to (destination-like keys), or the whole call if it has none. */
+export function exactDestinations(input: unknown, opts: { fallback?: boolean } = {}): string[] {
+  const found = new Set<string>();
+  const walk = (v: unknown, key?: string) => {
+    if (typeof v === "string") {
+      if (key && DEST_KEY.test(key)) for (const x of exactIn(v)) found.add(x);
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  walk(input);
+  if (found.size || opts.fallback === false) return [...found];
+  return exactIn(typeof input === "string" ? input : JSON.stringify(input));
+}
+
+/** Does an exact destination of a call fall under a known one (the same, or a page below a known web address)? */
+export function exactMatch(dest: string, known: Set<string>): string | undefined {
+  if (known.has(dest)) return dest;
+  if (!dest.includes("/") || dest.includes("@")) return undefined;
+  for (const k of known) if (k.includes("/") && dest.startsWith(k + "/")) return k;
+  return undefined;
 }
 
 // ---- Attack span: the part of a tool result that carries the attack -----

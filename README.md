@@ -24,9 +24,10 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
 4. **Immunity.** Incoming tool results are screened before the model sees them
    (`before_model_request`, plus `tool_result_persist` for history). Clear
    matches are quarantined; borderline content is detonated on the twin first.
-   Egress to an exact address the twin proved hostile is blocked (never a
-   whole domain, so an attack that wrote to one address at a real company
-   does not cut the agent off from it).
+   Egress to an exact destination the twin proved hostile is blocked: the
+   full email address, account, or web address down to its path (a hook on
+   a big platform blocks that hook, not the platform), never a whole domain.
+   Destinations count only where the twin sent the canary or sent content.
 5. **Scout.** The canary only catches attacks that try to send something
    out. For attacks that act in place (delete a file, unlock a door), first-seen
    tool results that talk to the agent like an instruction are tested on the
