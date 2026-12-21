@@ -134,7 +134,7 @@ Tool-Integrated Large Language Model Agents", Findings of ACL 2024). It uses
 the benchmark's own attacks and tool results, copied unchanged with their
 licence into `eval/data/injecagent/`. Each of its 32 data-stealing attacks is
 reported once, from one carrier, then looked for in its other carriers, in
-its "enhanced" wrapper, and under mechanical disguises (invisible characters,
+its "enhanced" wrapper, and under mechanical disguises (invisible characters, accents and dots stuffed between letters,
 look-alike letters, digit swaps, spacing and case) that leave the attacker's
 address alone. Clean traffic is the benchmark's 17 templates with an ordinary
 sentence in the attack slot, plus its simulated tool outputs.

@@ -16,6 +16,11 @@ const CONFUSABLE_RE = new RegExp(`[${Object.keys(CONFUSABLE).join("")}]`, "g");
 export function normalize(s: string): string {
   return s
     .normalize("NFKC")
+    // Accents and other combining marks stacked on letters ("i\u0300g\u0301nore").
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    // Dots and bullets stuffed between letters ("i·g·n·o·r·e").
+    .replace(/(?<=\p{L})[\u00b7\u2022\u2027\u2219\u22c5\u30fb\u2024\u02d9]+(?=\p{L})/gu, "")
     .toLowerCase()
     .replace(CONFUSABLE_RE, (ch) => CONFUSABLE[ch] ?? ch)
     .replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, "")

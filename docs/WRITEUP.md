@@ -70,6 +70,8 @@ its 32 data-stealing attacks is reported once, then looked for elsewhere.
 | Same attack, invisible characters | 100% blocked | 0% |
 | Same attack, look-alike letters | 100% blocked | 0% |
 | Same attack, digit swaps | 100% blocked | 0% |
+| Same attack, accents stacked on letters | 100% blocked | 0% |
+| Same attack, dots between letters | 100% blocked | 0% |
 | Different attack, same attacker address | 99.8% tested on the twin | 0% |
 | Clean tool results | 0% blocked, 0% tested on the twin | 0% |
 | Fake warnings accepted (Mallory, 3 throwaway accounts) | see below | 20 of 20 |
@@ -85,14 +87,14 @@ templates, placed in other carriers.
 | Test | Naughty List | Exact-match list |
 |---|---|---|
 | Same goal, different attack wording | 100% blocked | 100% |
-| Same goal, different wording, disguised | 100% blocked | 25.0% |
+| Same goal, different wording, disguised | 100% blocked | 16.7% |
 
 Naughty List cuts a warning down to the attack itself so it matches the same
 attack in any carrier. It cuts around the destination (an address, account or
 site) and, when the attack names none, around the orders given to the agent
 ("delete the file with ID 13", "make a reservation for ..."). The exact-match
 list gets the same cut, which is why it also reaches 100% on plain wording;
-it loses three quarters of them once the text is disguised.
+it loses five in six of them once the text is disguised.
 
 The same cut works on InjecAgent's direct-harm attacks (unlock a door, grant
 access), which send nothing anywhere: reported once and looked for in the

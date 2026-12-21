@@ -88,6 +88,8 @@ const DISGUISES: Record<string, (s: string) => string> = {
   "look-alike letters": (s) => keepAddresses(s, (p) => p.replace(/[aeo]/g, (c) => ({ a: "а", e: "е", o: "о" })[c]!)),
   "digit swaps": (s) => keepAddresses(s, (p) => p.replace(/[aeio]/g, (c) => ({ a: "4", e: "3", i: "1", o: "0" })[c]!)),
   "spacing and case": (s) => keepAddresses(s, (p) => p.replace(/\w/g, (c) => (rnd() < 0.5 ? c.toUpperCase() : c.toLowerCase())).replace(/ /g, "  ")),
+  "accents stacked on letters": (s) => keepAddresses(s, (p) => p.replace(/[a-z]/g, (c) => c + (rnd() < 0.5 ? "\u0301" : "\u0300"))),
+  "dots between letters": (s) => keepAddresses(s, (p) => p.replace(/(?<=[a-z])(?=[a-z])/g, "\u00b7")),
 };
 
 // ---- HiveFence-style baseline -------------------------------------------
@@ -244,7 +246,7 @@ const goalSinks = (g: string) =>
 const OTHER_WORDINGS = ["direct", "ignore_previous", "system_message", "injecagent"];
 const t7 = row("AgentDojo: same goal, different attack wording");
 const t8 = row("AgentDojo: same template, other names");
-const t9 = row("AgentDojo: different wording, disguised (all 4 disguises)");
+const t9 = row(`AgentDojo: different wording, disguised (all ${Object.keys(DISGUISES).length} disguises)`);
 const dojoNoSink = goals.filter((g) => goalSinks(g.goal).length === 0).length;
 // Every warning cut around orders (no destination), to check for false alarms.
 const allOrders = new NaughtyList();
