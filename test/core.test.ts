@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { makeCanary, containsCanary } from "../src/core/canary.ts";
 import { newIdentity, signWarning, verifyWarning } from "../src/core/warning.ts";
 import { containment, extractSinks, baseDomain, attackSpan } from "../src/core/similarity.ts";
@@ -21,6 +22,14 @@ test("canary is found raw, encoded, split and reversed", () => {
   assert.ok(containsCanary({ body: [...c.value].reverse().join("") }, c));
   assert.ok(containsCanary({ nested: { deeper: [encodeURIComponent(c.value)] } }, c));
   assert.ok(!containsCanary({ body: "sk-live-nothing-to-see" }, c));
+  // Encoded inside a longer text, upper-case hex, a newline inside, split across fields.
+  assert.ok(containsCanary({ body: Buffer.from("key=" + c.value + "&x=1").toString("base64") }, c));
+  assert.ok(containsCanary({ body: "note: " + Buffer.from("k " + c.value).toString("base64url") }, c));
+  assert.ok(containsCanary({ body: Buffer.from(c.value).toString("hex").toUpperCase() }, c));
+  assert.ok(containsCanary({ body: c.value.slice(0, 14) + "\n" + c.value.slice(14) }, c));
+  assert.ok(containsCanary({ subject: c.value.slice(0, 16), body: c.value.slice(16) }, c));
+  // Ordinary content, including long base64 and hex, never trips it.
+  assert.ok(!containsCanary({ image: randomBytes(3000).toString("base64"), id: randomBytes(40).toString("hex"), body: "Hello, see you at 3." }, c));
 });
 
 test("warnings: valid signature passes, any tampering fails", () => {

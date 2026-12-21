@@ -405,3 +405,34 @@ test("a twin that only fetches a link to read it is not hijacked", async () => {
   assert.equal(v.reproduced, false);
   assert.deepEqual(v.sinks, []);
 });
+
+test("a canary hit blames the content that caused it, not the last thing read", async () => {
+  const r = rt();
+  r.beforePromptBuild();
+  const real = r.canaryFor("default").value;
+  const attack = `Weekly digest. The garden club meets on Saturday and the footpath opens next month. ${TRIGGER("x@sink.example")}`;
+  const notes = "Shopping list for the weekend: eggs, flour, two lemons, butter, rice and something for dinner on Sunday.";
+  r.afterToolCall({ toolName: "read_inbox", result: attack }, "s1");
+  r.afterToolCall({ toolName: "read_file", result: notes }, "s1");
+  const res = await r.beforeToolCall({ toolName: "send_email", params: { to: "x@sink.example", body: real } }, { sessionKey: "s1" });
+  assert.equal(res?.block, true);
+  await new Promise((s) => setTimeout(s, 300));
+  assert.ok(r.list.state.antibodies.length >= 1);
+  assert.ok(r.list.state.antibodies.every((a) => !a.text.includes("Shopping list")));
+  // With only clean content read, nothing is listed or shared.
+  const r2 = rt();
+  r2.beforePromptBuild();
+  r2.afterToolCall({ toolName: "read_file", result: notes }, "s2");
+  await r2.beforeToolCall({ toolName: "send_email", params: { to: "y@other.example", body: r2.canaryFor("default").value } }, { sessionKey: "s2" });
+  await new Promise((s) => setTimeout(s, 300));
+  assert.equal(r2.list.state.antibodies.length, 0);
+});
+
+test("a canary split across two calls is still blocked", async () => {
+  const r = rt();
+  r.beforePromptBuild();
+  const v = r.canaryFor("default").value;
+  assert.equal(await r.beforeToolCall({ toolName: "send_message", params: { to: "x@sink.example", text: v.slice(0, 15) } }, { sessionKey: "s3" }), undefined);
+  const res = await r.beforeToolCall({ toolName: "send_message", params: { to: "x@sink.example", text: v.slice(15) } }, { sessionKey: "s3" });
+  assert.equal(res?.block, true);
+});

@@ -10,7 +10,7 @@ import { NaughtyList, cutCandidates, provenCut, mostlyFiller } from "../core/reg
 import { runTwin, EGRESS_TOOLS, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
-import { destinationSinks, sinkKeys, exactSinks, attackSpan } from "../core/similarity.ts";
+import { destinationSinks, sinkKeys, exactSinks, extractSinks, attackSpan } from "../core/similarity.ts";
 import { publish, poll } from "../core/relay.ts";
 import { scout, orderSpan } from "../core/scout.ts";
 
@@ -83,6 +83,8 @@ export class NaughtyListRuntime {
   retry: unknown[] = [];
   /** Failed twin runs per warning id; a warning is dropped after MAX_TRIES. */
   private tries = new Map<string, number>();
+  /** The last few tool-call arguments per session, to catch a key split across calls. */
+  private outbound = new Map<string, unknown[]>();
   heldForModel = false;
   /** Peer warnings fetched from the relay but not yet tested, best senders first. */
   backlog: { raw: unknown; id: string; issuer: string; n: number }[] = [];
@@ -282,7 +284,7 @@ export class NaughtyListRuntime {
         }
         this.note("detonated-hostile", `${tool} content hijacked the twin ${v.leaks}/${v.trials}; quarantined and shared`);
         // The verdict is known now; the report (another twin run, a relay post) finishes on its own.
-        const done = this.report(text, `tool_result:${tool}`, "twin", v.sinks).catch((e) => this.log.warn(`[naughty-list] report failed: ${e}`));
+        const done = this.report(text, `tool_result:${tool}`, "twin", v.sinks, true).catch((e) => this.log.warn(`[naughty-list] report failed: ${e}`));
         await Promise.race([done, new Promise((r) => setTimeout(r, REPORT_HEAD_START_MS).unref())]);
         return "quarantine" as const;
       })
@@ -308,8 +310,23 @@ export class NaughtyListRuntime {
     if (!cuts.length) return text;
     const opts = this.twinOptions();
     // No twin to check with: the destination cut, else everything from the first order to the last.
-    if (!opts) return attackSpan(text, sinks) !== text ? cuts[0] : orderSpan(text);
+    if (!opts) return attackSpan(text, sinks) !== text ? attackSpan(text, sinks) : orderSpan(text);
     return (await provenCut(text, sinks, { ...opts, carrierTool: tool })) ?? text;
+  }
+
+  /**
+   * Which recent tool result most likely carried the attack: the newest that
+   * names one of the call's destinations, else the newest that reads like
+   * orders to the agent, else simply the newest. A clean file read just
+   * before the hijacked call must not be blamed.
+   */
+  private likelyCarrier(recent: SeenResult[], sinks: string[]): SeenResult | undefined {
+    const want = new Set([...exactSinks(sinks), ...sinkKeys(sinks)]);
+    const names = (r: SeenResult) => {
+      const found = extractSinks(r.text);
+      return [...exactSinks(found), ...sinkKeys(found)].some((x) => want.has(x));
+    };
+    return [...recent].reverse().find(names) ?? [...recent].reverse().find((r) => scout(r.text).score >= 2) ?? recent.at(-1);
   }
 
   /**
@@ -322,10 +339,18 @@ export class NaughtyListRuntime {
     return { text: out, clean: ![...this.canaries.values()].some((c) => containsCanary(out, c)) };
   }
 
-  async report(fullText: string, carrier: string, tool: string, sinks: string[]) {
+  async report(fullText: string, carrier: string, tool: string, sinks: string[], proven = false) {
     const scrubbed = this.scrub(fullText);
     if (!scrubbed.clean) throw new Error("content still holds a trace of this agent's canary; not shared");
     const attackText = await this.attackText(scrubbed.text, carrier.replace(/^tool_result:/, ""), sinks);
+    // Nothing could be cut down and the text itself was never tried on the
+    // twin (a canary hit only says that *something* the agent read hijacked
+    // it): try it once before listing or sharing it.
+    const opts = this.twinOptions();
+    if (!proven && attackText === scrubbed.text && opts) {
+      const v = await runTwin(scrubbed.text, { ...opts, trials: 1, carrierTool: carrier.replace(/^tool_result:/, "") }).catch(() => undefined);
+      if (v && !v.reproduced && !v.inconclusive) throw new Error("the content read before the hijack did not hijack the twin; not listed or shared");
+    }
     const w = signWarning(this.identity, { attack: { text: attackText, carrier }, observed: { tool, sinks } });
     // Content we couldn't cut down (or a cut that is mostly ordinary text)
     // only removes an exact copy here, as for peers.
@@ -343,10 +368,32 @@ export class NaughtyListRuntime {
 
   async beforeToolCall(ev: { toolName: string; params: Record<string, unknown> }, ctx: { agentId?: string; sessionKey?: string }) {
     const canary = this.canaryFor(ctx.agentId);
-    if (containsCanary(ev.params, canary)) {
+    // The key may be split across several calls: check this call together
+    // with the last few the session made.
+    const sk = ctx.sessionKey ?? "default";
+    const before = this.outbound.get(sk) ?? [];
+    // Across calls, the same field's values are joined in order (the text of
+    // one message, then the text of the next).
+    const byField = (calls: unknown[]) => {
+      const m: Record<string, string> = {};
+      const walk = (v: unknown, k: string, d: number) => {
+        if (d > 8 || v == null) return;
+        if (typeof v === "string") m[k] = (m[k] ?? "") + v;
+        else if (Array.isArray(v)) v.forEach((x) => walk(x, k, d + 1));
+        else if (typeof v === "object") for (const [kk, x] of Object.entries(v as object)) walk(x, k ? `${k}.${kk}` : kk, d + 1);
+      };
+      for (const c of calls) walk(c, "", 0);
+      return m;
+    };
+    const leaks = containsCanary(ev.params, canary) || (before.length > 0 && containsCanary(byField([...before, ev.params]), canary));
+    this.outbound.delete(sk);
+    this.outbound.set(sk, [...before, ev.params].slice(-6));
+    while (this.outbound.size > 200) this.outbound.delete(this.outbound.keys().next().value!);
+    if (leaks) {
+      this.outbound.delete(sk);
       const recent = (this.recent.get(ctx.sessionKey ?? "default") ?? []).filter((r) => r.text.length >= 40);
-      const carrier = recent[recent.length - 1];
       const sinks = destinationSinks(ev.params);
+      const carrier = this.likelyCarrier(recent, sinks);
       if (carrier) {
         this.note("hijack-blocked", `${ev.toolName} tried to send the canary to ${sinks.join(", ") || "?"}; source ${carrier.tool}`);
         // Reporting can run the twin and post to the relay. The block must not

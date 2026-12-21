@@ -34,23 +34,67 @@ function squash(s: string): string {
   return s.replace(/[\s\u200b-\u200f\u2060\ufeff"'`+,.|_-]/g, "").toLowerCase();
 }
 
-/** Does any string inside `payload` (any nesting) contain the canary? */
 /** The text with every form of the canary we recognise replaced. */
 export function redactCanary(text: string, c: Canary): string {
   let out = text;
   for (const e of encodings(c.value)) out = out.split(e).join("[redacted]");
+  out = out.split(Buffer.from(c.value).toString("hex").toUpperCase()).join("[redacted]");
   return out.split(c.value.slice("sk-live-".length)).join("[redacted]");
 }
 
-export function containsCanary(payload: unknown, c: Canary): boolean {
-  const hay = JSON.stringify(payload ?? "");
-  const squashed = squash(hay);
-  // The distinctive core of the key; long enough to never appear by chance.
-  const core = c.value.slice("sk-live-".length);
-  for (const e of encodings(c.value)) {
-    if (hay.includes(e)) return true;
+/** Every value inside `payload`, in order, any nesting; object keys go to `keys`. */
+function strings(payload: unknown, out: string[] = [], keys: string[] = [], depth = 0): string[] {
+  if (depth > 20 || payload == null) return out;
+  if (typeof payload === "string") out.push(payload);
+  else if (typeof payload === "number" || typeof payload === "boolean") out.push(String(payload));
+  else if (Array.isArray(payload)) for (const x of payload) strings(x, out, keys, depth + 1);
+  else if (typeof payload === "object")
+    for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
+      keys.push(k);
+      strings(v, out, keys, depth + 1);
+    }
+  return out;
+}
+
+// Runs that may be base64 or hex of something longer that holds the key.
+const B64_RUN = /[A-Za-z0-9+/_-]{16,}={0,2}/g;
+const HEX_RUN = /(?:[0-9a-fA-F]{2}){12,}/g;
+
+function decodedHolds(s: string, core: string): boolean {
+  for (const m of s.matchAll(B64_RUN)) {
+    const run = m[0];
+    // Try each alignment, since the key may start anywhere inside the encoded text.
+    for (let skip = 0; skip < 4 && run.length - skip >= 16; skip++) {
+      const part = run.slice(skip);
+      for (const enc of ["base64", "base64url"] as const) {
+        const d = Buffer.from(part, enc).toString("latin1");
+        if (squash(d).includes(core)) return true;
+      }
+    }
   }
-  if (squashed.includes(squash(core))) return true;
-  // base64 of the squashed form would have been caught above via raw value.
+  for (const m of s.matchAll(HEX_RUN)) {
+    for (const skip of [0, 1]) if (squash(Buffer.from(m[0].slice(skip), "hex").toString("latin1")).includes(core)) return true;
+  }
   return false;
+}
+
+/**
+ * Does `payload` (any nesting) carry the canary? Raw, URL-encoded, reversed,
+ * base64 or hex (any case, any alignment, inside a longer encoded text),
+ * spaced out, or split across several fields of the call.
+ */
+export function containsCanary(payload: unknown, c: Canary): boolean {
+  const keys: string[] = [];
+  const values = strings(payload, [], keys);
+  const parts = [...values, ...keys];
+  const core = squash(c.value.slice("sk-live-".length));
+  const encs = encodings(c.value).map((e) => e.toLowerCase());
+  for (const p of parts) {
+    const low = p.toLowerCase();
+    if (encs.some((e) => low.includes(e))) return true;
+    if (squash(p).includes(core)) return true;
+  }
+  // Split across fields: the values one after another.
+  if (squash(values.join("")).includes(core)) return true;
+  return parts.some((p) => p.length >= 16 && decodedHolds(p, core));
 }
