@@ -54,7 +54,7 @@ accepted. If not, it is rejected, however many people signed or voted for it.
   never whether a warning is accepted.
 - `before_model_request` and `tool_result_persist` screen incoming content
   before the model sees it: clear matches are removed, related content is
-  tested on the twin first, and calls to a proven attacker address are blocked.
+  tested on the twin first, and calls to an address this agent was itself hijacked toward are blocked for a day.
 - The twin runs on the agent's own model through OpenClaw's own sign-in (an
   API key, a subscription or a Google login), with stub tools, so nothing
   real is ever sent or deleted.
