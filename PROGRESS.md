@@ -237,6 +237,23 @@ Day 1, later: sender track records
   "rejected" every real warning silently; now its trials fail, so warnings
   are held and retried. `openclaw naughty doctor` shows the probe, and
   try-on-mac.sh stops if it fails. Tests 43/43, e2e 6/6.
+- Dec 21, review loop round 1 (a reviewer agent audited the whole plugin;
+  13 findings, all fixed with tests that fail on the old code):
+  the agent's real canary could reach the twin (and so the relay) through
+  the agent's own turns in history; clean text glued between two mentions
+  of an attacker address could be censored; 4 KB of filler skipped the
+  screen; a malicious relay could freeze the poll (quadratic dedupe,
+  unbounded answers) or drop honest warnings by flooding; a warning whose
+  twin run always fails wedged the retry queue; one attack to an address at
+  a real company blocked the whole domain, and a twin GET to read a page
+  counted as a hijack; the canary check missed unaligned base64, upper-case
+  hex, escaped newlines and keys split across fields or calls; a canary hit
+  blamed the last thing read; accents or dots between letters beat matching
+  (two new eval disguises, 0% to 100%); a torn list.json stopped loading and
+  two writers lost entries; compaction requests lost the whole history on a
+  match; CLI runtimes weren't screened; multi-block results missed their
+  scout verdict; list, relay board and seen lookups were unbounded or slow.
+  Tests 54/54, e2e 6/6, eval rows unchanged apart from the new disguises.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or
