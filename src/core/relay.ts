@@ -7,6 +7,7 @@ import { verifyWarning, type Warning } from "./warning.ts";
 export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Server; url: string; posts: Warning[] }> {
   const posts: Warning[] = [];
   const ids = new Set<string>();
+  let base = 0;
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
     if (req.method === "POST" && url.pathname === "/warnings") {
@@ -31,15 +32,22 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
         if (!ids.has(v.warning.id)) {
           ids.add(v.warning.id);
           posts.push(v.warning);
+          // Keep the board bounded: the oldest posts go, and positions keep counting.
+          if (posts.length > MAX_POSTS) {
+            const gone = posts.splice(0, posts.length - MAX_POSTS);
+            for (const g of gone) ids.delete(g.id);
+            base += gone.length;
+          }
         }
-        res.writeHead(202, { "content-type": "application/json" }).end(JSON.stringify({ seq: posts.length }));
+        res.writeHead(202, { "content-type": "application/json" }).end(JSON.stringify({ seq: base + posts.length }));
       });
       return;
     }
     if (req.method === "GET" && url.pathname === "/warnings") {
-      const since = Math.max(0, Number(url.searchParams.get("since") ?? 0) || 0);
+      // Posts older than the board keeps are gone: start from the oldest still here.
+      const since = Math.max(base, Number(url.searchParams.get("since") ?? 0) || 0);
       const limit = Math.min(MAX_PER_POLL, Math.max(0, Number(url.searchParams.get("limit") ?? MAX_PER_POLL) || 0));
-      const page = posts.slice(since, since + limit);
+      const page = posts.slice(since - base, since - base + limit);
       // seq is where the next poll should start: only past what was sent.
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ seq: since + page.length, warnings: page }));
       return;
@@ -67,12 +75,13 @@ export async function publish(relayUrl: string, w: Warning): Promise<void> {
 
 /** At most this many warnings per poll, and at most this many bytes per answer. */
 export const MAX_PER_POLL = 200;
+const MAX_POSTS = 100_000;
 const MAX_POLL_BYTES = 4 * 1024 * 1024;
 
 /**
  * Fetch up to `limit` warnings after `since`. The relay is untrusted: the
- * answer's size, shape and count are all capped, and `seq` never moves past
- * what was actually handed over, so nothing is skipped when a page is cut.
+ * answer's size, shape and count are all capped, and when a page has to be
+ * cut, `seq` resumes right after the part that was kept.
  */
 export async function poll(relayUrl: string, since: number, limit = MAX_PER_POLL): Promise<{ seq: number; warnings: unknown[] }> {
   const want = Math.max(0, Math.min(limit, MAX_PER_POLL));
@@ -98,5 +107,7 @@ export async function poll(relayUrl: string, since: number, limit = MAX_PER_POLL
   if (!Number.isSafeInteger(j.seq) || (j.seq as number) < 0 || !Array.isArray(j.warnings)) throw new Error("relay sent a malformed answer");
   // An old relay ignores limit: keep the first page and resume right after it.
   if (j.warnings.length > want) return { seq: since + want, warnings: j.warnings.slice(0, want) };
-  return { seq: Math.max(since, Math.min(j.seq as number, since + j.warnings.length)), warnings: j.warnings };
+  // seq only moves forward. (A relay that skips ahead can only withhold
+  // warnings, which any relay can do anyway; it can't make us accept one.)
+  return { seq: Math.max(since, j.seq as number), warnings: j.warnings };
 }

@@ -31,6 +31,7 @@ export type Rejection = { id: string; issuer: string; at: string; reason: string
 
 const textHash = (t: string) => createHash("sha256").update(t).digest("hex");
 const MAX_SEEN = 5000;
+const MAX_ANTIBODIES = 5000;
 const MAX_REJECTED = 2000;
 
 /** Ways to cut an attack out of the content around it, tightest first. */
@@ -146,12 +147,19 @@ export class NaughtyList {
     this.stamp = stampOf(this.file);
   }
 
+  private seenSet?: { n: number; last: string | undefined; set: Set<string> };
   has(id: string) {
-    return this.state.seen.includes(id);
+    // A Set view of `seen`, rebuilt only when the list changes.
+    const seen = this.state.seen;
+    if (!this.seenSet || this.seenSet.n !== seen.length || this.seenSet.last !== seen.at(-1)) this.seenSet = { n: seen.length, last: seen.at(-1), set: new Set(seen) };
+    return this.seenSet.set.has(id);
   }
 
   addSelf(w: Warning, sinks: string[], opts: { whole?: boolean } = {}) {
     this.markSeen(w.id);
+    // The same attack seen first-hand again: one entry is enough.
+    if (this.state.antibodies.some((a) => a.source === "self" && a.text === w.attack.text)) return this.save();
+    this.trim();
     this.state.antibodies.push({
       id: w.id,
       text: w.attack.text,
@@ -177,6 +185,15 @@ export class NaughtyList {
     for (const a of this.state.antibodies) if (a.source === "peer") get(a.issuer).accepted++;
     for (const r of this.state.rejected) get(r.issuer).rejected++;
     return m;
+  }
+
+  /** Keep the list bounded: past MAX_ANTIBODIES, the oldest peer entries go first, then the oldest of all. */
+  private trim() {
+    const a = this.state.antibodies;
+    while (a.length >= MAX_ANTIBODIES) {
+      const i = a.findIndex((x) => x.source === "peer");
+      a.splice(i >= 0 ? i : 0, 1);
+    }
   }
 
   private markSeen(id: string) {
@@ -224,6 +241,7 @@ export class NaughtyList {
     // the newsletter alone would later match and be removed.
     const full = w.attack.text;
     const kept = (await provenCut(full, verdict.sinks, twin)) ?? full;
+    this.trim();
     this.state.antibodies.push({
       id: w.id,
       text: kept,
