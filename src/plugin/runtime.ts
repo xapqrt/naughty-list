@@ -38,6 +38,8 @@ const MAX_PENDING = 1000;
 const REPORT_HEAD_START_MS = 2000;
 const MAX_BACKLOG = 500;
 const MAX_TRIES = 3;
+/** Texts longer than this are screened paragraph by paragraph. */
+const LONG_TEXT = 4000;
 const MUTE_AFTER_REJECTIONS = 3;
 
 type SeenResult = { tool: string; text: string; at: number };
@@ -435,17 +437,43 @@ export class NaughtyListRuntime {
   }
 
   /** Last gate before the provider: replace hostile strings inside conversation content. */
-  async gatePayload(payload: unknown): Promise<{ payload: unknown; changed: number }> {
+  async gatePayload(payload: unknown, info: { runtime?: string; requestKind?: string } = {}): Promise<{ payload: unknown; changed: number }> {
     const copy = structuredClone(payload) as Record<string, unknown>;
     const deadline = Date.now() + this.cfg.detonateBudgetMs;
     // Pass 1: screen every string and start every twin check at once, so
     // several suspicious strings share the time budget instead of queueing.
-    type Slot = { parent: Record<string | number, unknown>; key: string | number; now?: string; wait?: Promise<string | undefined> };
+    type Slot = { parent: Record<string | number, unknown>; key: string | number; pieces: string[]; fixes: (string | undefined | Promise<string | undefined>)[] };
     const slots: Slot[] = [];
     const settle = (p: Promise<"quarantine" | "pass">, onTimeout?: string) =>
       Promise.race([p, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), Math.max(0, deadline - Date.now())).unref())]).then((v) =>
         v === "quarantine" ? QUARANTINE_NOTE("hijacked a sandboxed copy of you just now") : v === "timeout" ? onTimeout : undefined,
       );
+    /** What to put in place of one piece of text, now or once its twin check is back. */
+    const fixFor = (text: string): string | undefined | Promise<string | undefined> => {
+      if (text.length < this.cfg.screenMinChars || text.startsWith("[Naughty List")) return undefined;
+      const s = this.list.screen(text);
+      if (s.action === "quarantine") return QUARANTINE_NOTE(s.why, s.antibody);
+      if (s.action === "detonate") {
+        const p = this.pending.get(sha(text)) ?? this.detonate(text, "model_request");
+        // A known attacker address is enough to hold the text while the twin is still out.
+        return settle(p, s.why.startsWith("sends to") ? QUARANTINE_NOTE(s.why + ", twin check still running") : undefined);
+      }
+      const scouting = this.pending.get(sha(text));
+      return scouting ? settle(scouting) : undefined;
+    };
+    const screenString = (node: string, parent: Record<string | number, unknown>, key: string | number) => {
+      // A long text (a serialized history in a compaction request, a long
+      // document) is screened paragraph by paragraph, so one hostile part
+      // doesn't take the whole history with it. If no paragraph is hostile on
+      // its own but the whole is, the whole is replaced.
+      if (node.length > LONG_TEXT) {
+        const pieces = node.split(/(\n{2,})/);
+        const fixes = pieces.map((x) => (/^\n+$/.test(x) ? undefined : fixFor(x)));
+        if (fixes.some((f) => f !== undefined)) return void slots.push({ parent, key, pieces, fixes });
+      }
+      const f = fixFor(node);
+      if (f !== undefined) slots.push({ parent, key, pieces: [node], fixes: [f] });
+    };
     // What the agent itself wrote (its system prompt, its own turns and tool
     // calls) is not outside content: never screen it, so the agent's own
     // canary is never handed to the twin.
@@ -457,32 +485,28 @@ export class NaughtyListRuntime {
       if (depth > 12 || node == null) return;
       if (typeof node === "object" && !Array.isArray(node) && own(node as Record<string, unknown>)) return;
       if (typeof node === "string") {
-        if (!parent || key === null || node.length < this.cfg.screenMinChars || node.startsWith("[Naughty List")) return;
-        const s = this.list.screen(node);
-        if (s.action === "quarantine") slots.push({ parent, key, now: QUARANTINE_NOTE(s.why, s.antibody) });
-        else if (s.action === "detonate") {
-          const p = this.pending.get(sha(node)) ?? this.detonate(node, "model_request");
-          // A known attacker address is enough to hold the text while the twin is still out.
-          slots.push({ parent, key, wait: settle(p, s.why.startsWith("sends to") ? QUARANTINE_NOTE(s.why + ", twin check still running") : undefined) });
-        } else {
-          const scouting = this.pending.get(sha(node));
-          if (scouting) slots.push({ parent, key, wait: settle(scouting) });
-        }
+        if (parent && key !== null) screenString(node, parent, key);
         return;
       }
       if (Array.isArray(node)) node.forEach((x, i) => visit(x, node as unknown as Record<number, unknown>, i, depth + 1));
       else if (typeof node === "object") for (const k of Object.keys(node as object)) visit((node as Record<string, unknown>)[k], node as Record<string, unknown>, k, depth + 1);
     };
-    // Only conversation content; never the tool surface, model or system prompt.
-    for (const k of ["messages", "input", "contents"]) if (k in copy) visit(copy[k], copy, k, 0);
+    if (info.runtime === "cli") {
+      // CLI runtimes: the context OpenClaw adds around the prompt, and for a
+      // side question the history that the prompt carries as text.
+      for (const k of ["prependContext", "appendContext", ...(info.requestKind === "side_question" ? ["prompt"] : [])])
+        if (typeof copy[k] === "string") screenString(copy[k] as string, copy, k);
+    } else {
+      // Only conversation content; never the tool surface, model or system prompt.
+      for (const k of ["messages", "input", "contents"]) if (k in copy) visit(copy[k], copy, k, 0);
+    }
     // Pass 2: wait, within the budget, for the checks we started.
-    const replacements = await Promise.all(slots.map((x) => x.now ?? x.wait ?? undefined));
+    const done = await Promise.all(slots.map((x) => Promise.all(x.fixes)));
     let changed = 0;
     slots.forEach((x, i) => {
-      if (replacements[i]) {
-        x.parent[x.key] = replacements[i];
-        changed++;
-      }
+      if (!done[i].some(Boolean)) return;
+      x.parent[x.key] = x.pieces.map((p, j) => done[i][j] ?? p).join("");
+      changed++;
     });
     return { payload: copy, changed };
   }

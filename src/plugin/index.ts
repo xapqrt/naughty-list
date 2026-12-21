@@ -41,9 +41,14 @@ export default definePluginEntry({
     });
     api.on("before_model_request", async (ev) => {
       try {
-        rt.rememberTools((ev as { payload: unknown }).payload);
-        rt.rememberSystemPrompt((ev as { payload: unknown }).payload);
-        const { payload, changed } = await rt.gatePayload((ev as { payload: unknown }).payload);
+        const e = ev as { payload: unknown; runtime?: string; requestKind?: string };
+        // Learn the agent's tools and instructions only from its own turns, not
+        // from compaction or side-question requests.
+        if (e.runtime !== "cli" && (e.requestKind ?? "turn") !== "compaction" && e.requestKind !== "side_question") {
+          rt.rememberTools(e.payload);
+          rt.rememberSystemPrompt(e.payload);
+        }
+        const { payload, changed } = await rt.gatePayload(e.payload, { runtime: e.runtime, requestKind: e.requestKind });
         if (changed > 0) {
           rt.note("quarantined", `${changed} item(s) removed from a model request`);
           return { payload };
