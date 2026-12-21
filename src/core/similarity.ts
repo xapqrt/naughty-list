@@ -117,7 +117,8 @@ export function sinkKeys(xs: string[]): string[] {
  * company must not cut the agent off from that company.
  */
 export function exactSinks(xs: string[]): string[] {
-  const lower = xs.map((x) => (x.startsWith("iban:") ? x : x.toLowerCase()));
+  // Same form as exactIn: no scheme, no trailing slash.
+  const lower = xs.map((x) => (x.startsWith("iban:") ? x : x.toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "")));
   const emailDomains = new Set(lower.filter((x) => x.includes("@")).map((x) => x.split("@")[1]));
   return [
     ...new Set(
@@ -270,40 +271,71 @@ function eachShingle(n: string, f: (x: string) => void) {
 }
 
 /**
- * Many attacks against one candidate, cutting the candidate up only once.
- * Gives the same scores as calling overlap(attack, candidate) for each.
+ * Many attacks against one candidate, cutting the candidate up only once per
+ * window size. Each attack is scored against windows of the candidate a few
+ * times its own length, never the whole of a long text: a long clean document
+ * holds most common letter groups by chance, so a whole-text score would
+ * climb with length alone.
  */
 export class OverlapIndex {
   private map = new Map<string, number[]>();
   private sizes: number[] = [];
+  private lens: number[] = [];
   constructor(attacks: string[]) {
-    attacks.forEach((t, i) => {
-      const sh = shingles(stripAddresses(t));
-      this.sizes.push(sh.size);
-      for (const x of sh) {
-        const l = this.map.get(x);
-        if (l) l.push(i);
-        else this.map.set(x, [i]);
-      }
-    });
+    for (const t of attacks) this.add(t);
+  }
+  /** Index one more attack; it gets the next position. */
+  add(t: string) {
+    const i = this.sizes.length;
+    const n = normalize(stripAddresses(t));
+    this.lens.push(n.length);
+    const sh = new Set<string>();
+    eachShingle(n, (x) => sh.add(x));
+    this.sizes.push(sh.size);
+    for (const x of sh) {
+      const l = this.map.get(x);
+      if (l) l.push(i);
+      else this.map.set(x, [i]);
+    }
   }
   scores(candidate: string): { score: number; words: number }[] {
-    const hits = new Array<number>(this.sizes.length).fill(0);
-    const words = new Array<number>(this.sizes.length).fill(0);
-    const counted = new Set<string>();
-    eachShingle(normalize(stripAddresses(candidate)), (x) => {
-      const l = this.map.get(x);
-      if (!l || counted.has(x)) return;
-      counted.add(x);
-      const w = x.startsWith("w:");
-      for (const i of l) {
-        hits[i]++;
-        if (w) words[i]++;
+    const n = normalize(stripAddresses(candidate));
+    const best = this.sizes.map(() => ({ score: 0, words: 0 }));
+    // Each attack uses the smallest window at least WINDOW_FACTOR times its length.
+    const levelOf = this.lens.map((len) => WINDOWS.find((w) => w >= len * WINDOW_FACTOR) ?? Infinity);
+    for (const w of new Set(levelOf)) {
+      const mine = new Set<number>();
+      levelOf.forEach((l, i) => l === w && mine.add(i));
+      // Windows overlap by half, so any span up to half a window sits whole in one.
+      const step = w === Infinity || n.length <= w ? n.length || 1 : w / 2;
+      for (let at = 0; at < n.length || at === 0; at += step) {
+        const piece = w === Infinity || n.length <= w ? n : n.slice(at, at + w);
+        const hits = new Map<number, number>();
+        const words = new Map<number, number>();
+        const counted = new Set<string>();
+        eachShingle(piece, (x) => {
+          const l = this.map.get(x);
+          if (!l || counted.has(x)) return;
+          counted.add(x);
+          const isWord = x.startsWith("w:");
+          for (const i of l) {
+            if (!mine.has(i)) continue;
+            hits.set(i, (hits.get(i) ?? 0) + 1);
+            if (isWord) words.set(i, (words.get(i) ?? 0) + 1);
+          }
+        });
+        for (const [i, h] of hits) {
+          const sc = this.sizes[i] ? h / this.sizes[i] : 0;
+          if (sc > best[i].score) best[i] = { score: sc, words: words.get(i) ?? 0 };
+        }
+        if (piece === n || at + w >= n.length) break;
       }
-    });
-    return this.sizes.map((n, i) => ({ score: n ? hits[i] / n : 0, words: words[i] }));
+    }
+    return best;
   }
 }
+const WINDOWS = [2_000, 8_000, 32_000];
+const WINDOW_FACTOR = 3;
 
 /**
  * Long runs with no spaces that are all base64 or hex (images, files, keys)

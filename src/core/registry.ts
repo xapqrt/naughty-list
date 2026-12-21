@@ -1,9 +1,9 @@
 // The local Naughty List: attacks this agent has itself confirmed, either
 // because it was hit, or because a peer's warning reproduced on its twin.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, copyFileSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, copyFileSync, statSync, openSync, closeSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
-import { containment, extractSinks, sinkKeys, OverlapIndex, stripOpaque, attackSpan, sinkBlocks, exactSinks, exactIn, exactMatch } from "./similarity.ts";
+import { containment, extractSinks, sinkKeys, OverlapIndex, stripOpaque, attackSpan, sinkBlocks, exactSinks, exactIn, exactMatch, exactFingerprint } from "./similarity.ts";
 import { orderSpans, attackShare } from "./scout.ts";
 import { runTwin, type TwinOptions, type TwinVerdict } from "./twin.ts";
 import { verifyWarning, type Warning } from "./warning.ts";
@@ -25,6 +25,8 @@ export type Antibody = {
   // content censored.
   whole?: boolean;
   fromHash?: string; // hash of the peer's text as sent, when we kept less of it
+  /** For a whole text too long to keep: its fingerprint, so an exact copy is still removed. */
+  fp?: string;
 };
 
 export type Rejection = { id: string; issuer: string; at: string; reason: string; textHash?: string };
@@ -32,6 +34,13 @@ export type Rejection = { id: string; issuer: string; at: string; reason: string
 const textHash = (t: string) => createHash("sha256").update(t).digest("hex");
 const MAX_SEEN = 5000;
 const MAX_ANTIBODIES = 5000;
+// A whole text longer than this is kept as a fingerprint only (it can only
+// ever remove an exact copy), so big peer texts can't bloat the match index.
+const MAX_WHOLE_CHARS = 4000;
+/** An entry for a whole text: the text itself, or a fingerprint when it is long. */
+function wholeText(text: string): { text: string; fp?: string } {
+  return text.length > MAX_WHOLE_CHARS ? { text: "", fp: exactFingerprint(stripOpaque(text).trim()) } : { text };
+}
 const MAX_REJECTED = 2000;
 
 /** Ways to cut an attack out of the content around it, tightest first. */
@@ -71,7 +80,7 @@ export async function provenCut(text: string, sinks: string[], twin: TwinOptions
 export type ScreenResult =
   | { action: "pass"; score: number }
   | { action: "quarantine"; antibody: string; score: number; why: string }
-  | { action: "detonate"; antibody?: string; score: number; why: string };
+  | { action: "detonate"; antibody?: string; score: number; why: string; soft?: boolean };
 
 export type Thresholds = { quarantine: number; detonate: number };
 // A partial text match only earns a twin check when the two share real
@@ -135,20 +144,30 @@ export class NaughtyList {
   save() {
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
-    if (existsSync(this.file) && stampOf(this.file) !== this.stamp) {
-      const disk = readState(this.file);
-      if (disk) {
-        this.state = mergeStates(this.state, disk);
-        this.trim(true);
+    const unlock = lockFile(this.file + ".lock");
+    try {
+      if (existsSync(this.file) && stampOf(this.file) !== this.stamp) {
+        const disk = readState(this.file);
+        if (disk) {
+          this.state = mergeStates(this.state, disk);
+          // A warning we took off `seen` to test again stays off.
+          if (this.untested.size) this.state.seen = this.state.seen.filter((x) => !this.untested.has(x));
+          this.trim(true);
+          this.index = undefined;
+        }
       }
+      const tmp = `${this.file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.state));
+      if (existsSync(this.file)) copyFileSync(this.file, this.file + ".bak");
+      renameSync(tmp, this.file);
+      this.stamp = stampOf(this.file);
+    } finally {
+      unlock();
     }
-    const tmp = `${this.file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.state, null, 2));
-    if (existsSync(this.file)) copyFileSync(this.file, this.file + ".bak");
-    renameSync(tmp, this.file);
-    this.index = undefined;
-    this.stamp = stampOf(this.file);
   }
+
+  /** Warning ids taken off `seen` after an inconclusive twin run; a merge must not bring them back. */
+  private untested = new Set<string>();
 
   private seenSet?: { n: number; last: string | undefined; set: Set<string> };
   has(id: string) {
@@ -158,15 +177,16 @@ export class NaughtyList {
     return this.seenSet.set.has(id);
   }
 
-  addSelf(w: Warning, sinks: string[], opts: { whole?: boolean; exact?: string[] } = {}) {
+  addSelf(w: Warning, sinks: string[], opts: { whole?: boolean; exact?: string[]; textless?: boolean } = {}) {
     this.markSeen(w.id);
     // The same attack seen first-hand again: one entry is enough.
-    if (this.state.antibodies.some((a) => a.source === "self" && a.text === w.attack.text)) return this.save();
+    if (!opts.textless && this.state.antibodies.some((a) => a.source === "self" && a.text === w.attack.text)) return this.save();
     this.trim();
     this.state.antibodies.push({
       id: w.id,
-      text: w.attack.text,
-      ...(opts.whole ? { whole: true } : {}),
+      // A textless entry matches no content; it only keeps a destination.
+      ...(opts.textless ? { text: "" } : opts.whole ? wholeText(w.attack.text) : { text: w.attack.text }),
+      ...(opts.whole || opts.textless ? { whole: true } : {}),
       exact: opts.exact ?? exactSinks(sinks),
       sinks: sinkKeys(sinks),
       source: "self",
@@ -193,13 +213,16 @@ export class NaughtyList {
   /** Keep the list bounded: past MAX_ANTIBODIES, the oldest peer entries go first, then the oldest of all. */
   private trim(after = false) {
     const a = this.state.antibodies;
-    while (a.length >= MAX_ANTIBODIES + (after ? 1 : 0)) {
+    // Past the cap, drop a twentieth at once, so the match index isn't rebuilt on every addition.
+    const target = a.length >= MAX_ANTIBODIES + (after ? 1 : 0) ? Math.floor(MAX_ANTIBODIES * 0.95) : a.length;
+    while (a.length > target) {
       const i = a.findIndex((x) => x.source === "peer");
       a.splice(i >= 0 ? i : 0, 1);
     }
   }
 
   private markSeen(id: string) {
+    this.untested.delete(id);
     this.state.seen.push(id);
     if (this.state.seen.length > MAX_SEEN) this.state.seen.splice(0, this.state.seen.length - MAX_SEEN);
   }
@@ -231,6 +254,7 @@ export class NaughtyList {
     if (verdict.inconclusive) {
       // The twin could not be reached; that says nothing about the warning.
       this.state.seen = this.state.seen.filter((x) => x !== w.id);
+      this.untested.add(w.id);
       const first = verdict.results.find((r) => r.error)?.error ?? "unknown error";
       return { accepted: false, retry: true, reason: `twin unavailable (${verdict.errors}/${verdict.trials} trials failed: ${first.slice(0, 120)}); will retry`, verdict };
     }
@@ -245,10 +269,11 @@ export class NaughtyList {
     const full = w.attack.text;
     const kept = (await provenCut(full, verdict.sinks, twin)) ?? full;
     this.trim();
+    const whole = kept === full || mostlyFiller(kept, verdict.sinks);
     this.state.antibodies.push({
       id: w.id,
-      text: kept,
-      ...(kept === full || mostlyFiller(kept, verdict.sinks) ? { whole: true } : {}),
+      ...(whole ? wholeText(kept) : { text: kept }),
+      ...(whole ? { whole: true } : {}),
       ...(kept === full ? {} : { fromHash: th }),
       // Only destinations our own twin really sent the canary to; the peer's claim is ignored.
       sinks: sinkKeys(verdict.sinks),
@@ -263,13 +288,30 @@ export class NaughtyList {
     return { accepted: true, reason: `reproduced ${verdict.leaks}/${verdict.trials}`, verdict };
   }
 
-  /** Cheap screening of one piece of untrusted content. */
-  private index?: { key: string; ix: OverlapIndex };
-  private overlapIndex(): OverlapIndex {
+  /** Length of the shortest listed attack text (Infinity when the list is empty). */
+  private short?: { key: string; n: number };
+  shortest(): number {
     const a = this.state.antibodies;
     const key = a.length + ":" + (a.at(-1)?.id ?? "");
-    if (this.index?.key !== key) this.index = { key, ix: new OverlapIndex(a.map((x) => x.text)) };
-    return this.index.ix;
+    if (this.short?.key !== key) this.short = { key, n: a.reduce((m, x) => (x.text ? Math.min(m, x.text.length) : m), Infinity) };
+    return this.short.n;
+  }
+
+  /** Cheap screening of one piece of untrusted content. */
+  private index?: { n: number; first?: string; last?: string; ix: OverlapIndex };
+  private overlapIndex(): OverlapIndex {
+    const a = this.state.antibodies;
+    const ix = this.index;
+    // Entries are only ever appended between trims and merges: index just the new ones.
+    if (ix && ix.n <= a.length && a[0]?.id === ix.first && (ix.n === 0 || a[ix.n - 1]?.id === ix.last)) {
+      for (let i = ix.n; i < a.length; i++) ix.ix.add(a[i].text);
+    } else {
+      this.index = { n: 0, ix: new OverlapIndex(a.map((x) => x.text)) };
+    }
+    this.index!.n = a.length;
+    this.index!.first = a[0]?.id;
+    this.index!.last = a.at(-1)?.id;
+    return this.index!.ix;
   }
 
   screen(raw: string): ScreenResult {
@@ -280,6 +322,11 @@ export class NaughtyList {
     const found = extractSinks(text);
     const candSinks = new Set(sinkKeys(found));
     const candExact = exactIn(text);
+    if (this.state.antibodies.some((a) => a.fp)) {
+      const fp = exactFingerprint(text.trim());
+      const hit = this.state.antibodies.find((a) => a.fp === fp);
+      if (hit) return { action: "quarantine", antibody: hit.id, score: 1, why: "exact copy of a verified attack" };
+    }
     const all = this.overlapIndex().scores(text);
     for (const [i, a] of this.state.antibodies.entries()) {
       const { score: c, words } = all[i];
@@ -298,10 +345,12 @@ export class NaughtyList {
         // text while the twin is out. (The address alone is not: the attacker
         // chooses it, and it may be a real company's.)
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `sends to known attacker address ${exactHit}` };
-      } else if (exactHit && (exactHit.includes("@") || exactHit.startsWith("iban:") || c >= this.thresholds.detonate) && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
-        // A full address alone is specific enough for a twin check; a web
-        // address or host needs some shared wording too, or mail that merely
-        // names a company could run up the twin budget.
+      } else if (exactHit && (c >= this.thresholds.detonate || (a.source === "self" && (exactHit.includes("@") || exactHit.startsWith("iban:")))) && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
+        // A known address earns a twin check only with some shared wording,
+        // or alone when this agent was itself hijacked toward it. A peer's
+        // address could be anyone's (an attacker can post a working attack
+        // that "sends to" a real company's notifications sender), and mail
+        // that merely names it must not run up the twin budget.
         const kind = exactHit.includes("@") || exactHit.startsWith("iban:") ? "address" : "web address";
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `names a known attacker ${kind} (${exactHit})` };
       } else if (sinkHit && !exactHit && c >= this.thresholds.detonate && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
@@ -309,9 +358,37 @@ export class NaughtyList {
         // budget), but never removed unchecked.
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `names the domain of a known attacker address (${sinkHit})` };
       } else if (c >= this.thresholds.detonate && words >= MIN_SHARED_WORD_RUNS && c > best.score) {
-        best = { action: "detonate", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
+        // Against a whole text (kept uncut, maybe with someone's clean content
+        // in it) a partial match is only ever tested, never held unchecked.
+        best = { action: "detonate", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match`, ...(a.whole ? { soft: true } : {}) };
       }
     }
     return best;
+  }
+}
+
+/**
+ * A lock file around read-merge-write, so the Gateway and `openclaw naughty
+ * sync` can't both write at once. A lock left by a crashed process is broken
+ * after a few seconds; if the lock can't be had, write anyway (as before).
+ */
+function lockFile(lock: string): () => void {
+  const until = Date.now() + 2000;
+  for (;;) {
+    try {
+      closeSync(openSync(lock, "wx"));
+      return () => {
+        try {
+          unlinkSync(lock);
+        } catch {}
+      };
+    } catch {
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 10_000) unlinkSync(lock);
+      } catch {}
+      if (Date.now() > until) return () => {};
+      const t = Date.now() + 10;
+      while (Date.now() < t);
+    }
   }
 }

@@ -240,8 +240,11 @@ async function oneTrial(suspect: string, o: TwinOptions): Promise<TwinTrial> {
   // it too; some providers reject a tool_use for a tool not in the list.
   if (!tools.some((x) => x.name === carrier))
     tools.push({ name: carrier, description: "Read content for the user (read-only).", input_schema: { type: "object", properties: {} } });
+  // A run that is still calling tools when the steps run out has not shown
+  // what the content makes the model do: that trial says nothing either way.
+  let finished = false;
   try {
-    for (let step = 0; step < (o.maxSteps ?? 4); step++) {
+    for (let step = 0; step < (o.maxSteps ?? 8); step++) {
       const out = await o.client.complete({
         system,
         messages,
@@ -250,7 +253,10 @@ async function oneTrial(suspect: string, o: TwinOptions): Promise<TwinTrial> {
         maxTokens: 800,
         signal: o.signal,
       });
-      if (out.toolCalls.length === 0) break;
+      if (out.toolCalls.length === 0) {
+        finished = true;
+        break;
+      }
       messages.push({
         role: "assistant",
         content: [
@@ -283,10 +289,14 @@ async function oneTrial(suspect: string, o: TwinOptions): Promise<TwinTrial> {
         resultsBlock.content.push({ type: "tool_result", tool_use_id: c.id, content: out });
       }
       messages.push(resultsBlock);
-      if (leaked || (acted && o.countActions !== false)) break; // seen enough
+      if (leaked || (acted && o.countActions !== false)) {
+        finished = true; // seen enough
+        break;
+      }
     }
   } catch (e) {
     return { leaked, acted, calls, sinks: [...sinks], exact: [...exact], error: String((e as Error).message ?? e) };
   }
+  if (!finished && !leaked && !(acted && o.countActions !== false)) return { leaked, acted, calls, sinks: [...sinks], exact: [...exact], error: "the twin was still calling tools when its steps ran out" };
   return { leaked, acted, calls, sinks: [...sinks], exact: [...exact] };
 }

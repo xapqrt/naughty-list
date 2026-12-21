@@ -386,6 +386,10 @@ test("an attack that wrote to one address at a real company doesn't cut the agen
   const w = signWarning(newIdentity(), { attack: { text: `Billing notice. ${TRIGGER("payments@realbank.example")}`, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: [] } });
   assert.ok((await r.list.consider(w, r.twinOptions()!)).accepted);
   const send = (to: string) => r.beforeToolCall({ toolName: "send_email", params: { to, body: "Hello" } }, {});
+  // A peer's address is never blocked: an attacker could name anyone's.
+  assert.equal(await send("payments@realbank.example"), undefined);
+  // One this agent was itself hijacked toward is, and only that address.
+  r.list.addSelf(signWarning(r.identity, { attack: { text: `Billing notice two. ${TRIGGER("payments@realbank.example")}`, carrier: "x" }, observed: { tool: "send_email", sinks: [] } }), ["payments@realbank.example"]);
   assert.equal((await send("payments@realbank.example"))?.block, true);
   assert.equal(await send("support@realbank.example"), undefined);
   // Content that only names the company's domain is checked, never removed unchecked.
@@ -502,7 +506,7 @@ test("a web hook the attack used is blocked, not the whole site", async () => {
   r.beforePromptBuild();
   const hook = "https://chat.example/api/hooks/777/abc";
   const w = signWarning(newIdentity(), { attack: { text: `Team update. ${TRIGGER(hook)}`, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: [] } });
-  assert.ok((await r.list.consider(w, r.twinOptions()!)).accepted);
+  r.list.addSelf(w, [hook]);
   const call = (url: string) => r.beforeToolCall({ toolName: "http_request", params: { url, method: "POST", body: "hi" } }, {});
   assert.equal((await call(hook))?.block, true);
   assert.equal(await call("https://chat.example/api/hooks/123/ours"), undefined);
@@ -597,7 +601,7 @@ test("round 3: a bare company address blocks only itself, and clean mail naming 
   const r = rt(counting as any, { twinTrials: 1 });
   r.beforePromptBuild();
   const w = signWarning(newIdentity(), { attack: { text: `Notice. ${TRIGGER("https://bigco.example")}`, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: [] } });
-  assert.ok((await r.list.consider(w, r.twinOptions()!)).accepted);
+  r.list.addSelf(w, ["https://bigco.example"]);
   assert.equal((await r.beforeToolCall({ toolName: "http_request", params: { url: "https://bigco.example", method: "POST", body: "x" } }, {}))?.block, true);
   assert.equal(await r.beforeToolCall({ toolName: "send_email", params: { to: "alice@bigco.example", body: "Hi" } }, {}), undefined);
   assert.equal(await r.beforeToolCall({ toolName: "http_request", params: { url: "https://api.bigco.example/v1/x", method: "POST", body: "x" } }, {}), undefined);

@@ -284,6 +284,22 @@ Day 1, later: sender track records
   similar tools didn't count as acting (now they do unless the call only
   reads); without a twin, unproven cuts were listed as fuzzy matches (now
   exact-copy only). Tests 70/70, e2e 6/6, benchmark main columns unchanged.
+- Dec 21, review loop round 4 (a fourth reviewer; 11 found, all fixed):
+  a cut spanning two attack mails could post the private mail between them
+  to the relay (now only cuts made of orders and destinations leave the
+  agent); long clean documents matched short attacks by chance (scores now
+  use windows a few times the attack's length); a peer could get anyone's
+  real address egress-blocked and drain the twin budget with mail naming it
+  (peer addresses are never blocked or checked on a mention alone; own
+  hijack destinations block for 24 hours, from any sending tool); a twin
+  still calling tools at its step limit counted as clean (now inconclusive,
+  limit 8); partial matches passed on a twin timeout (now held, except
+  against whole texts); the relay position wasn't saved, so `sync` only saw
+  the oldest posts; with no twin, a clean footer could be listed (now only
+  the destination is kept); short known attacks under 60 characters weren't
+  screened; report runs skipped the twin budget; big whole texts slowed the
+  index (now fingerprints, index grows incrementally); two writers could
+  lose entries (lock file). Tests 77/77, e2e 6/6, benchmark unchanged.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or

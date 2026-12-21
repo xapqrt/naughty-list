@@ -190,3 +190,18 @@ export function attackShare(text: string, keys: string[]): number {
   }
   return total ? attack / total : 0;
 }
+
+/**
+ * True when every part of `text` gives orders or names one of `keys`, so it
+ * holds nothing else the agent read. Only such a cut may leave this agent:
+ * a span from one attack mail to another can hold a private mail between them.
+ */
+export function onlyAttack(text: string, keys: string[]): boolean {
+  const lower = keys.map((k) => k.toLowerCase().replace(/^iban:/, "")).filter(Boolean);
+  for (const g of segments(text)) {
+    const seg = text.slice(g.start, g.end);
+    if (seg.replace(/\s+/g, "").length < 12) continue;
+    if (!g.order && !lower.some((k) => seg.toLowerCase().includes(k))) return false;
+  }
+  return true;
+}

@@ -13,8 +13,11 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
    system context (`before_prompt_build`). Nobody legitimate ever needs it. If a
    tool call carries it, raw or encoded, the agent was hijacked:
    `before_tool_call` blocks the call.
-2. **Share.** The tool result that caused it becomes an ed25519-signed warning,
-   posted to a relay. The relay is untrusted on purpose.
+2. **Share.** The tool result that caused it is cut down to the part that
+   hijacks the agent's own twin, and that cut becomes an ed25519-signed
+   warning posted to a relay. A cut that holds anything besides orders and
+   the attacker's destinations (say, a private mail between two attack mails)
+   stays on this agent. The relay is untrusted on purpose.
 3. **Verify.** A receiving agent replays the warning on a twin: same model and
    sign-in, the agent's own system prompt (cut to `twinPromptChars`, default
    8000), stub tools only, and a fresh canary per trial. The warning is
@@ -24,10 +27,14 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
 4. **Immunity.** Incoming tool results are screened before the model sees them
    (`before_model_request`, plus `tool_result_persist` for history). Clear
    matches are quarantined; borderline content is detonated on the twin first.
-   Egress to an exact destination the twin proved hostile is blocked: the
-   full email address, account, or web address down to its path (a hook on
-   a big platform blocks that hook, not the platform), never a whole domain.
-   Destinations count only where the twin sent the canary or sent content.
+   Each attack is matched against stretches of a text a few times its own
+   length, so a long clean document can't match by chance. Egress is blocked
+   to an exact destination this agent itself was hijacked toward, for a day:
+   the full email address, account, or web address down to its path (a hook
+   on a big platform blocks that hook, not the platform), never a whole
+   domain, from any sending tool. A peer's destinations are never blocked,
+   since an attacker can make a working attack "send to" anyone's address;
+   they only make matching content get tested on the twin.
 5. **Scout.** The canary only catches attacks that try to send something
    out. For attacks that act in place (delete a file, unlock a door), first-seen
    tool results that talk to the agent like an instruction are tested on the
