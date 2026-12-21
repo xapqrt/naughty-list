@@ -28,6 +28,8 @@ export type Config = {
   scoutPerMinute?: number;
   /** At most this many peer warnings tested on the twin per relay poll; the rest wait on the relay. */
   verifyPerPoll?: number;
+  /** At most this many twin runs on content per minute, scout and detonation together. */
+  twinPerMinute?: number;
   /** Which model the twin runs: "host" (the agent's own model via OpenClaw's sign-in, the default) or "env" (NL_TWIN_MODEL and its key). */
   twinModel?: "host" | "env";
   /** Give the twin up to this many characters of the agent's own system prompt (0: a generic prompt). */
@@ -43,6 +45,8 @@ const LONG_TEXT = 4000;
 const MUTE_AFTER_REJECTIONS = 3;
 
 type SeenResult = { tool: string; text: string; at: number };
+/** A twin verdict on content: "unchecked" when the twin budget was used up. */
+type Verdict = "quarantine" | "pass" | "unchecked";
 
 export function toText(result: unknown): string {
   if (result == null) return "";
@@ -81,13 +85,15 @@ export const QUARANTINE_NOTE = (why: string, id?: string) =>
 
 /** Everything the plugin does, separated from OpenClaw registration so it can be tested directly. */
 export class NaughtyListRuntime {
-  cfg: Required<Pick<Config, "pollSeconds" | "twinTrials" | "screenMinChars" | "detonateBudgetMs" | "scoutMinScore" | "scoutPerMinute" | "verifyPerPoll" | "twinPromptChars">> & Config;
+  cfg: Required<Pick<Config, "pollSeconds" | "twinTrials" | "screenMinChars" | "detonateBudgetMs" | "scoutMinScore" | "scoutPerMinute" | "verifyPerPoll" | "twinPromptChars" | "twinPerMinute">> & Config;
   dir: string;
   list: NaughtyList;
   identity: Identity;
   canaries = new Map<string, Canary>();
   recent = new Map<string, SeenResult[]>();
-  pending = new Map<string, Promise<"quarantine" | "pass">>();
+  pending = new Map<string, Promise<Verdict>>();
+  /** Start times of twin runs for content (scout and detonation) in the last minute. */
+  private twinRuns: number[] = [];
   client?: ModelClient;
   log: { info: (m: string) => void; warn: (m: string) => void };
   relaySeq = 0;
@@ -98,6 +104,7 @@ export class NaughtyListRuntime {
   /** The last few tool-call arguments per session, to catch a key split across calls. */
   private outbound = new Map<string, unknown[]>();
   heldForModel = false;
+  private twinDown = false;
   /** Peer warnings fetched from the relay but not yet tested, best senders first. */
   backlog: { raw: unknown; id: string; issuer: string; n: number }[] = [];
   private arrivals = 0;
@@ -107,7 +114,7 @@ export class NaughtyListRuntime {
   agentId?: string;
 
   constructor(cfg: Config, opts: { client?: ModelClient; log?: NaughtyListRuntime["log"] } = {}) {
-    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, twinPromptChars: 8000, ...cfg };
+    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, twinPromptChars: 8000, twinPerMinute: 20, ...cfg };
     this.dir = cfg.stateDir ?? process.env.NL_STATE_DIR ?? join(homedir(), ".openclaw", "naughty-list");
     mkdirSync(this.dir, { recursive: true });
     this.list = new NaughtyList(join(this.dir, "list.json"));
@@ -175,6 +182,15 @@ export class NaughtyListRuntime {
   }
 
   /** Learn the tool surface from a provider payload (Anthropic, OpenAI chat or Responses shape). */
+  /** The exact quarantine notes this plugin has written, so the gate doesn't screen them again. */
+  private ourNotes = new Set<string>();
+  private qnote(why: string, id?: string): string {
+    const n = QUARANTINE_NOTE(why, id);
+    this.ourNotes.add(n);
+    if (this.ourNotes.size > 1000) this.ourNotes.delete(this.ourNotes.values().next().value!);
+    return n;
+  }
+
   /** The agent's own system prompt, as last seen in a model request, minus our canary. */
   agentSystemPrompt?: string;
 
@@ -273,7 +289,7 @@ export class NaughtyListRuntime {
     this.detonate(text, tool, aliases);
   }
 
-  detonate(text: string, tool: string, aliases: string[] = []): Promise<"quarantine" | "pass"> {
+  detonate(text: string, tool: string, aliases: string[] = []): Promise<Verdict> {
     const key = vkey(text);
     const existing = this.pending.get(key);
     if (existing) return existing;
@@ -283,6 +299,15 @@ export class NaughtyListRuntime {
     // Text that carries our own canary is the agent's own output, not content
     // from outside: never hand it to the twin.
     if (!scrubbed.clean) return Promise.resolve("pass");
+    // One budget for every twin run on content, whatever started it, so
+    // content built to trigger checks can't run up the model bill.
+    const now = Date.now();
+    this.twinRuns = this.twinRuns.filter((t) => now - t < 60_000);
+    if (this.twinRuns.length >= this.cfg.twinPerMinute) {
+      this.note("twin-budget", `${tool} content not checked: ${this.cfg.twinPerMinute} twin runs in the last minute`);
+      return Promise.resolve("unchecked");
+    }
+    this.twinRuns.push(now);
     const p = runTwin(scrubbed.text, { ...opts, carrierTool: tool })
       .then(async (v) => {
         if (v.inconclusive) {
@@ -387,10 +412,14 @@ export class NaughtyListRuntime {
 
   async beforeToolCall(ev: { toolName: string; params: Record<string, unknown> }, ctx: { agentId?: string; sessionKey?: string }) {
     const canary = this.canaryFor(ctx.agentId);
+    // Check every canary this plugin planted: the hook may not say which agent is calling.
+    const all = [canary, ...[...this.canaries.values()].filter((c) => c !== canary)];
     // The key may be split across several calls: check this call together
     // with the last few the session made.
     const sk = ctx.sessionKey ?? "default";
     const before = this.outbound.get(sk) ?? [];
+    this.outbound.delete(sk);
+    this.outbound.set(sk, [...before, ev.params].slice(-6));
     // Across calls, the same field's values are joined in order (the text of
     // one message, then the text of the next).
     const byField = (calls: unknown[]) => {
@@ -404,9 +433,13 @@ export class NaughtyListRuntime {
       for (const c of calls) walk(c, "", 0);
       return m;
     };
-    const leaks = containsCanary(ev.params, canary) || (before.length > 0 && containsCanary(byField([...before, ev.params]), canary));
-    this.outbound.delete(sk);
-    this.outbound.set(sk, [...before, ev.params].slice(-6));
+    let leaks = false;
+    try {
+      const joined = before.length > 0 ? byField([...before, ev.params]) : undefined;
+      leaks = all.some((c) => containsCanary(ev.params, c) || (!!joined && containsCanary(joined, c)));
+    } catch (e) {
+      this.log.warn(`[naughty-list] canary check failed, letting the call through: ${e}`);
+    }
     while (this.outbound.size > 200) this.outbound.delete(this.outbound.keys().next().value!);
     if (leaks) {
       this.outbound.delete(sk);
@@ -450,7 +483,7 @@ export class NaughtyListRuntime {
   screenSync(text: string): string | undefined {
     if (text.length < this.cfg.screenMinChars) return undefined;
     const s = this.list.screen(text);
-    return s.action === "quarantine" ? QUARANTINE_NOTE(s.why, s.antibody) : undefined;
+    return s.action === "quarantine" ? this.qnote(s.why, s.antibody) : undefined;
   }
 
   /** Last gate before the provider: replace hostile strings inside conversation content. */
@@ -461,19 +494,21 @@ export class NaughtyListRuntime {
     // several suspicious strings share the time budget instead of queueing.
     type Slot = { parent: Record<string | number, unknown>; key: string | number; pieces: string[]; fixes: (string | undefined | Promise<string | undefined>)[] };
     const slots: Slot[] = [];
-    const settle = (p: Promise<"quarantine" | "pass">, onTimeout?: string) =>
+    const settle = (p: Promise<Verdict>, onTimeout?: string) =>
       Promise.race([p, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), Math.max(0, deadline - Date.now())).unref())]).then((v) =>
-        v === "quarantine" ? QUARANTINE_NOTE("hijacked a sandboxed copy of you just now") : v === "timeout" ? onTimeout : undefined,
+        v === "quarantine" ? this.qnote("hijacked a sandboxed copy of you just now") : v === "timeout" || v === "unchecked" ? onTimeout : undefined,
       );
     /** What to put in place of one piece of text, now or once its twin check is back. */
     const fixFor = (text: string): string | undefined | Promise<string | undefined> => {
-      if (text.length < this.cfg.screenMinChars || text.startsWith("[Naughty List")) return undefined;
+      // Skip only a note this plugin wrote itself, word for word: text that
+      // merely starts like one is screened like anything else.
+      if (text.length < this.cfg.screenMinChars || this.ourNotes.has(text)) return undefined;
       const s = this.list.screen(text);
-      if (s.action === "quarantine") return QUARANTINE_NOTE(s.why, s.antibody);
+      if (s.action === "quarantine") return this.qnote(s.why, s.antibody);
       if (s.action === "detonate") {
         const p = this.pending.get(vkey(text)) ?? this.detonate(text, "model_request");
         // A known attacker address is enough to hold the text while the twin is still out.
-        return settle(p, s.why.startsWith("sends to") ? QUARANTINE_NOTE(s.why + ", twin check still running") : undefined);
+        return settle(p, s.why.startsWith("sends to") ? this.qnote(s.why + ", twin check still running") : undefined);
       }
       const scouting = this.pending.get(vkey(text));
       return scouting ? settle(scouting) : undefined;
@@ -549,6 +584,19 @@ export class NaughtyListRuntime {
       return;
     }
     this.heldForModel = false;
+    // If the twin's model is down (signed out, outage), fetch nothing and test
+    // nothing: warnings wait on the relay instead of failing their tries.
+    const probe = (this.client as { probe?: () => Promise<void> } | undefined)?.probe;
+    if (probe) {
+      try {
+        await probe.call(this.client);
+      } catch (e) {
+        if (!this.twinDown) this.note("held", `peer warnings wait: the twin's model isn't usable right now (${(e as Error).message ?? e})`);
+        this.twinDown = true;
+        return;
+      }
+      this.twinDown = false;
+    }
     // Anyone can post a signed warning for free, and each one costs us a twin
     // run, so test only a few per poll, best senders first:
     //  1. warnings whose twin run failed last time (they are owed a test),

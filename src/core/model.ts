@@ -213,7 +213,7 @@ export class ToolProbedClient implements ModelClient {
     return this.inner.id;
   }
   probe(): Promise<void> {
-    if (this.ok && !(this.failedAt && Date.now() - this.failedAt > this.retryMs)) return this.ok;
+    if (this.ok && !(this.failedAt && Date.now() - this.failedAt >= this.retryMs)) return this.ok;
     this.failedAt = 0;
     this.ok = (async () => {
       const r = await this.inner.complete({

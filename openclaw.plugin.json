@@ -19,7 +19,8 @@
       "scoutPerMinute": { "type": "number", "minimum": 0 },
       "verifyPerPoll": { "type": "number", "minimum": 1 },
       "twinModel": { "type": "string", "enum": ["host", "env"] },
-      "twinPromptChars": { "type": "number", "minimum": 0 }
+      "twinPromptChars": { "type": "number", "minimum": 0 },
+      "twinPerMinute": { "type": "number", "minimum": 0 }
     }
   }
 }

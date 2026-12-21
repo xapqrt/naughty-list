@@ -298,7 +298,8 @@ export class NaughtyList {
       } else if (exactHit && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `names a known attacker web address (${exactHit})` };
       } else if (sinkHit && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
-        // Same domain, other address: worth a twin check, but never removed unchecked.
+        // Same domain, other address: worth a twin check (within the twin
+        // budget), but never removed unchecked.
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `names the domain of a known attacker address (${sinkHit})` };
       } else if (c >= this.thresholds.detonate && words >= MIN_SHARED_WORD_RUNS && c > best.score) {
         best = { action: "detonate", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };

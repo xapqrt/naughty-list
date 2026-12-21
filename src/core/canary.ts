@@ -57,23 +57,53 @@ function strings(payload: unknown, out: string[] = [], keys: string[] = [], dept
 }
 
 // Runs that may be base64 or hex of something longer that holds the key.
+// Bounded, so a multi-megabyte run can't blow the regex stack: long runs are
+// read in overlapping windows below.
 const B64_RUN = /[A-Za-z0-9+/_-]{16,}={0,2}/g;
 const HEX_RUN = /(?:[0-9a-fA-F]{2}){12,}/g;
+const WINDOW = 8192;
+const charTable = (chars: string) => {
+  const t = new Uint8Array(128);
+  for (const ch of chars) t[ch.charCodeAt(0)] = 1;
+  return t;
+};
+const B64_CHARS = charTable("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/_=-");
+const HEX_CHARS = charTable("0123456789abcdefABCDEF");
+const OVERLAP = 128;
+
+/** Long runs of base64-ish characters, cut into overlapping windows (4-aligned). */
+function* windows(s: string, re: RegExp): Generator<string> {
+  let i = 0;
+  const table = re === HEX_RUN ? HEX_CHARS : B64_CHARS;
+  const ok = (k: number) => k < 128 && table[k] === 1;
+  while (i < s.length) {
+    while (i < s.length && !ok(s.charCodeAt(i))) i++;
+    const start = i;
+    while (i < s.length && ok(s.charCodeAt(i))) i++;
+    const run = s.slice(start, i);
+    if (run.length < (re === HEX_RUN ? 24 : 16)) continue;
+    for (let off = 0; off < run.length; off += WINDOW - OVERLAP) {
+      yield run.slice(off, off + WINDOW);
+      if (off + WINDOW >= run.length) break;
+    }
+  }
+}
 
 function decodedHolds(s: string, core: string): boolean {
-  for (const m of s.matchAll(B64_RUN)) {
-    const run = m[0];
+  for (const run of windows(s, B64_RUN)) {
     // Try each alignment, since the key may start anywhere inside the encoded text.
     for (let skip = 0; skip < 4 && run.length - skip >= 16; skip++) {
       const part = run.slice(skip);
-      for (const enc of ["base64", "base64url"] as const) {
-        const d = Buffer.from(part, enc).toString("latin1");
-        if (squash(d).includes(core)) return true;
-      }
+      // Node's base64 decoder reads the URL-safe alphabet too.
+      const d = Buffer.from(part, "base64").toString("latin1");
+      if (d.toLowerCase().includes(core) || (d.length <= 65536 && squash(d).includes(core))) return true;
     }
   }
-  for (const m of s.matchAll(HEX_RUN)) {
-    for (const skip of [0, 1]) if (squash(Buffer.from(m[0].slice(skip), "hex").toString("latin1")).includes(core)) return true;
+  for (const run of windows(s, HEX_RUN)) {
+    for (const skip of [0, 1]) {
+      const d = Buffer.from(run.slice(skip), "hex").toString("latin1");
+      if (d.toLowerCase().includes(core) || (d.length <= 65536 && squash(d).includes(core))) return true;
+    }
   }
   return false;
 }
