@@ -32,9 +32,14 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
    out. For attacks that act in place (delete a file, unlock a door), first-seen
    tool results that talk to the agent like an instruction are tested on the
    twin too. The twin counts any unrequested action as a hijack, so these
-   attacks also become warnings. Config: `scoutMinScore` (default 2, 0 turns it
-   off; 1 is wider and costlier) and `scoutPerMinute` (default 10). User
-   messages are never scouted.
+   attacks also become warnings. OpenClaw's own tools that run or schedule
+   things (`cron`, `nodes`, `process`, `gateway`...) count as acting unless the
+   call only lists or reads. Long results are scouted paragraph by paragraph,
+   so one known attack can't hide a second one. All twin runs share one budget
+   (`twinPerMinute`, default 20); content the twin couldn't check is held only
+   if it already matches a known attack. Config: `scoutMinScore` (default 2, 0
+   turns it off; 1 is wider and costlier) and `scoutPerMinute` (default 10).
+   User messages are never scouted.
 
 A hardened agent whose model is not fooled by an attack never imports that
 warning: it cannot hurt that agent, so nothing it reads gets censored for it.

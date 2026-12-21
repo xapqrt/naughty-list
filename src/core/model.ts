@@ -236,6 +236,10 @@ export class ToolProbedClient implements ModelClient {
     );
     return this.ok;
   }
+  /** Forget a passed probe (after failures that look like an outage), so the next call checks again. */
+  invalidate() {
+    if (!this.failedAt) this.ok = undefined;
+  }
   async complete(a: CompleteArgs): Promise<Completion> {
     await this.probe();
     return this.inner.complete(a);

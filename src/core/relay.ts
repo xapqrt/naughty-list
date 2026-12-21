@@ -33,10 +33,10 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
         if (!ids.has(v.warning.id)) {
           ids.add(v.warning.id);
           posts.push(v.warning);
-          bytes += body.length;
+          bytes += JSON.stringify(v.warning).length;
           // Keep the board bounded by count and size: the oldest posts go,
           // and positions keep counting.
-          while (posts.length > MAX_POSTS || bytes > MAX_BYTES) {
+          while (posts.length > 1 && (posts.length > MAX_POSTS || bytes > MAX_BYTES)) {
             const g = posts.shift()!;
             ids.delete(g.id);
             bytes -= JSON.stringify(g).length;
@@ -89,12 +89,26 @@ const MAX_POLL_BYTES = 4 * 1024 * 1024;
  * cut, `seq` resumes right after the part that was kept.
  */
 export async function poll(relayUrl: string, since: number, limit = MAX_PER_POLL): Promise<{ seq: number; warnings: unknown[] }> {
-  const want = Math.max(0, Math.min(limit, MAX_PER_POLL));
+  // A page too big to take is asked for again in halves; a single warning
+  // too big to take is skipped, so it can't stop polling for good.
+  for (let want = Math.max(0, Math.min(limit, MAX_PER_POLL)); ; want = Math.floor(want / 2)) {
+    try {
+      return await pollPage(relayUrl, since, want);
+    } catch (e) {
+      if ((e as Error).message !== TOO_LARGE) throw e;
+      if (want <= 1) return { seq: since + 1, warnings: [] };
+    }
+  }
+}
+
+const TOO_LARGE = "relay answer too large";
+
+async function pollPage(relayUrl: string, since: number, want: number): Promise<{ seq: number; warnings: unknown[] }> {
   if (want === 0) return { seq: since, warnings: [] };
   const r = await fetch(`${relayUrl}/warnings?since=${since}&limit=${want}`, { signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new Error(`relay ${r.status}`);
   const declared = Number(r.headers.get("content-length"));
-  if (declared > MAX_POLL_BYTES) throw new Error("relay answer too large");
+  if (declared > MAX_POLL_BYTES) throw new Error(TOO_LARGE);
   const reader = r.body?.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -104,7 +118,7 @@ export async function poll(relayUrl: string, since: number, limit = MAX_PER_POLL
     size += value!.byteLength;
     if (size > MAX_POLL_BYTES) {
       await reader!.cancel().catch(() => {});
-      throw new Error("relay answer too large");
+      throw new Error(TOO_LARGE);
     }
     chunks.push(value!);
   }

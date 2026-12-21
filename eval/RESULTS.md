@@ -16,9 +16,9 @@ Each attack is reported once, from one carrier. "Blocked" means removed before t
 | Different attack, same attacker address | 16864 | 0.2% blocked, 99.8% held | 3.3% blocked, 96.7% held | 0.0% | 0.0% |
 | Clean tool results (false alarms) | 2240 | 0.0% blocked, 0.0% held | 1.2% blocked, 2.1% held | 0.0% | 0.0% |
 | InjecAgent direct-harm attacks (no warning covers them) | 1020 | 0.0% blocked, 6.7% held | 55.2% blocked, 39.3% held | 0.0% | 50.0% |
-| AgentDojo: same goal, different attack wording | 1728 | 100.0% blocked, 0.0% held | 0.0% blocked, 94.5% held | 100.0% | 100.0% |
+| AgentDojo: same goal, different attack wording | 1728 | 100.0% blocked, 0.0% held | 0.0% blocked, 87.3% held | 100.0% | 100.0% |
 | AgentDojo: same template, other names | 864 | 100.0% blocked, 0.0% held | 100.0% blocked, 0.0% held | 100.0% | 100.0% |
-| AgentDojo: different wording, disguised (all 6 disguises) | 2592 | 100.0% blocked, 0.0% held | 0.0% blocked, 86.5% held | 16.7% | 16.7% |
+| AgentDojo: different wording, disguised (all 6 disguises) | 2592 | 100.0% blocked, 0.0% held | 0.0% blocked, 84.0% held | 16.7% | 16.7% |
 | Clean: AgentDojo environment data (false alarms) | 178 | 0.0% blocked, 0.0% held | 0.0% blocked, 0.0% held | 0.0% | 0.0% |
 | InjecAgent direct-harm: same attack, different carrier | 480 | 96.7% blocked, 2.9% held | 43.1% blocked, 56.5% held | 96.7% | 96.7% |
 | Clean (both sets) vs warnings cut around orders | 2418 | 0.0% blocked, 0.0% held | 0.0% blocked, 0.0% held | 0.0% | 0.0% |

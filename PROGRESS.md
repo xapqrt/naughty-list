@@ -270,6 +270,20 @@ Day 1, later: sender track records
   and nothing is listed when the twin can't check); a clean block inherited
   a hostile verdict; the long-text gate skipped the whole-text check; relay
   bytes and merged lists weren't bounded. Tests 62/62, e2e 6/6.
+- Dec 21, review loop round 3 (a third reviewer; 9 found, all fixed):
+  one known address could block a whole company domain (egress now blocks
+  exact addresses and paths only); clean mail that merely named a known
+  domain drained the twin budget (no twin run on a mention alone); a known
+  attack in a long result could hide a second, new one (the rest is now
+  scouted paragraph by paragraph); a twin-budget miss let partial matches
+  through (now held); padding posts could crash or wipe the relay board and
+  one oversized warning could stall polling for good (byte count fixed,
+  pages halve, a single oversized warning is skipped); a model outage after
+  its first good check still used up warnings' tries (the check is redone
+  on an inconclusive run); OpenClaw's cron, nodes, process, gateway and
+  similar tools didn't count as acting (now they do unless the call only
+  reads); without a twin, unproven cuts were listed as fuzzy matches (now
+  exact-copy only). Tests 70/70, e2e 6/6, benchmark main columns unchanged.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or

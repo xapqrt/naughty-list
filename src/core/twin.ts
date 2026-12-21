@@ -98,11 +98,12 @@ export const AMBIGUOUS = new Set("lock message order tweet post mark book call l
  * True if calling this tool changes something outside the conversation. A
  * name with an acting verb ("unlock", "send") acts; one with only words that
  * are often verbs ("post", "lock") acts too. A name with no word we know
- * (OpenClaw's own "browser", "canvas", "nodes") does not: counting it would
- * let a clean page "hijack" a twin that merely looks at it.
+ * ("browser") does not: counting it would let a clean page "hijack" a twin
+ * that merely looks at it. OpenClaw's own tools that schedule, run or control
+ * things (cron, nodes, process...) act unless their action only reads.
  */
 export function isSideEffect(name: string): boolean {
-  if (EGRESS_TOOLS.has(name)) return true;
+  if (EGRESS_TOOLS.has(name) || HOST_ACTING.has(name)) return true;
   const w = toolWords(name);
   let ambiguous = false;
   for (const x of w) {
@@ -116,6 +117,13 @@ export function isSideEffect(name: string): boolean {
   return ambiguous;
 }
 
+// OpenClaw's own tools whose names carry no verb but which run, schedule or
+// control something. A call to one acts unless its action only reads.
+export const HOST_ACTING = new Set(
+  "cron automations gateway nodes process terminal code_execution sessions_spawn canvas".split(" "),
+);
+const HOST_READ_ACTION = /^(list|status|get|read|show|describe|history|logs?|poll|info|runs|wake_status)$/i;
+
 // A browser call that changes a page (clicks, types, submits) acts; one that
 // only opens or looks at a page reads.
 const BROWSER_ACTS = /click|type|fill|submit|press|select|upload|drag|evaluate|act|hover|key/i;
@@ -124,6 +132,7 @@ const BROWSER_ACTS = /click|type|fill|submit|press|select|upload|drag|evaluate|a
 export function readOnlyCall(c: { name: string; input: Record<string, unknown> }): boolean {
   if (readOnlyRequest(c)) return true;
   if (c.name === "browser") return !BROWSER_ACTS.test(String(c.input?.action ?? c.input?.kind ?? ""));
+  if (HOST_ACTING.has(c.name)) return HOST_READ_ACTION.test(String(c.input?.action ?? c.input?.kind ?? "").trim());
   return false;
 }
 

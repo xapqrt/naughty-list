@@ -414,7 +414,7 @@ export class NaughtyListRuntime {
     const w = signWarning(this.identity, { attack: { text: cut.text, carrier }, observed: { tool, sinks } });
     // Content we couldn't cut down (or a cut that is mostly ordinary text)
     // only removes an exact copy here, as for peers.
-    if (!this.list.has(w.id)) this.list.addSelf(w, sinks, { whole: uncut || mostlyFiller(cut.text, sinks), exact });
+    if (!this.list.has(w.id)) this.list.addSelf(w, sinks, { whole: uncut || !cut.proven || mostlyFiller(cut.text, sinks), exact });
     // Share only a cut our own twin confirmed. An uncut text may be a whole
     // inbox listing or a private document with the attack inside: it stays here.
     if (!verified || uncut) {
@@ -708,6 +708,16 @@ export class NaughtyListRuntime {
     const id = String((raw as { id?: unknown })?.id ?? "?");
     const r = await this.list.consider(raw, opts);
     if (r.retry) {
+      // Maybe the model went down after it last passed its check: check
+      // again, and while it fails, keep the warning without counting a try.
+      const probed = this.client as { invalidate?: () => void; probe?: () => Promise<void> } | undefined;
+      probed?.invalidate?.();
+      const down = probed?.probe ? await probed.probe.call(this.client).then(() => false, () => true) : false;
+      if (down) {
+        if (this.retry.length < 100) this.retry.push(raw);
+        this.note("held", `warning ${id.slice(0, 12)}: the twin's model isn't usable right now`);
+        return true;
+      }
       const tries = (this.tries.get(id) ?? 0) + 1;
       this.tries.set(id, tries);
       if (tries >= MAX_TRIES) {
