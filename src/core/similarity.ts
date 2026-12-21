@@ -127,7 +127,15 @@ export function exactSinks(xs: string[]): string[] {
   ];
 }
 
-const URL_PATH = /\bhttps?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(\/[^\s"'<>)?#]*)?/gi;
+const URL_PATH = /\bhttps?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d{1,5})?(\/[^\s"'<>)?#]*)?/gi;
+// One spelling for a path: decoded, no doubled or trailing slashes, lower case.
+const cleanPath = (p: string) => {
+  let x = p;
+  try {
+    x = decodeURIComponent(p);
+  } catch {}
+  return x.replace(/\/{2,}/g, "/").replace(/\/+$/, "").toLowerCase();
+};
 
 /**
  * Exact destinations written in a text: full emails, IBANs, and web
@@ -143,7 +151,7 @@ export function exactIn(s: string): string[] {
   for (const m of text.matchAll(URL_PATH)) {
     const host = m[1].toLowerCase();
     urlHosts.add(host);
-    const path = (m[2] ?? "").replace(/\/+$/, "").toLowerCase();
+    const path = cleanPath(m[2] ?? "");
     if (path) out.add(host + path);
     else if (!SHARED_PROVIDERS.has(baseDomain(host))) out.add(host);
   }

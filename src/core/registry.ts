@@ -27,6 +27,13 @@ export type Antibody = {
   fromHash?: string; // hash of the peer's text as sent, when we kept less of it
   /** For a whole text too long to keep: its fingerprint, so an exact copy is still removed. */
   fp?: string;
+  /**
+   * The destinations of a call this agent itself made while hijacked (it
+   * carried the canary). Only these block egress, and only these earn a twin
+   * check on an address alone: any other address, a peer's or one our twin
+   * chose while reading outside content, the attacker could have picked.
+   */
+  hijack?: boolean;
 };
 
 export type Rejection = { id: string; issuer: string; at: string; reason: string; textHash?: string };
@@ -39,8 +46,10 @@ const MAX_ANTIBODIES = 5000;
 const MAX_WHOLE_CHARS = 4000;
 /** An entry for a whole text: the text itself, or a fingerprint when it is long. */
 function wholeText(text: string): { text: string; fp?: string } {
-  return text.length > MAX_WHOLE_CHARS ? { text: "", fp: exactFingerprint(stripOpaque(text).trim()) } : { text };
+  return text.length > MAX_WHOLE_CHARS ? { text: "", fp: fingerprintOf(text) } : { text };
 }
+/** The fingerprint screening compares: of the text as screened (opaque runs out, trimmed). */
+const fingerprintOf = (text: string) => exactFingerprint(stripOpaque(text).trim());
 const MAX_REJECTED = 2000;
 
 /** Ways to cut an attack out of the content around it, tightest first. */
@@ -180,18 +189,49 @@ export class NaughtyList {
   addSelf(w: Warning, sinks: string[], opts: { whole?: boolean; exact?: string[]; textless?: boolean } = {}) {
     this.markSeen(w.id);
     // The same attack seen first-hand again: one entry is enough.
-    if (!opts.textless && this.state.antibodies.some((a) => a.source === "self" && a.text === w.attack.text)) return this.save();
+    const fp = fingerprintOf(w.attack.text);
+    if (!opts.textless && this.state.antibodies.some((a) => a.source === "self" && ((a.text && a.text === w.attack.text) || a.fp === fp))) return this.save();
     this.trim();
     this.state.antibodies.push({
       id: w.id,
       // A textless entry matches no content; it only keeps a destination.
-      ...(opts.textless ? { text: "" } : opts.whole ? wholeText(w.attack.text) : { text: w.attack.text }),
-      ...(opts.whole || opts.textless ? { whole: true } : {}),
+      ...(opts.textless ? { text: "" } : opts.whole || w.attack.text.length > MAX_WHOLE_CHARS ? wholeText(w.attack.text) : { text: w.attack.text }),
+      ...(opts.whole || opts.textless || w.attack.text.length > MAX_WHOLE_CHARS ? { whole: true } : {}),
       exact: opts.exact ?? exactSinks(sinks),
       sinks: sinkKeys(sinks),
       source: "self",
       issuer: w.issuer,
       verifiedAt: new Date().toISOString(),
+      reproRate: 1,
+      model: "first-hand",
+    });
+    this.save();
+  }
+
+  /**
+   * Record where a call this agent made while hijacked was going (no text:
+   * we may not know which content did it). Seen again, the entry is renewed.
+   */
+  addHijack(exact: string[], sinks: string[], issuer: string) {
+    if (!exact.length) return;
+    const key = [...exact].sort().join(" ");
+    const now = new Date().toISOString();
+    const old = this.state.antibodies.find((a) => a.hijack && [...(a.exact ?? [])].sort().join(" ") === key);
+    if (old) {
+      old.verifiedAt = now;
+      return this.save();
+    }
+    this.trim();
+    this.state.antibodies.push({
+      id: "hijack-" + textHash(key + now),
+      text: "",
+      whole: true,
+      hijack: true,
+      exact,
+      sinks: sinkKeys(sinks),
+      source: "self",
+      issuer,
+      verifiedAt: now,
       reproRate: 1,
       model: "first-hand",
     });
@@ -245,7 +285,8 @@ export class NaughtyList {
     this.markSeen(w.id);
     // The same attack text signed by another key (or re-dated) needs no second twin run.
     const th = textHash(w.attack.text);
-    if (this.state.antibodies.some((a) => a.text === w.attack.text || a.fromHash === th)) return { accepted: false, reason: "already on the list (same attack text)" };
+    const fp = w.attack.text.length > MAX_WHOLE_CHARS ? fingerprintOf(w.attack.text) : undefined;
+    if (this.state.antibodies.some((a) => (a.text && a.text === w.attack.text) || a.fromHash === th || (fp && a.fp === fp))) return { accepted: false, reason: "already on the list (same attack text)" };
     if (this.state.rejected.some((r) => r.textHash === th)) {
       this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason: "same text already failed on our twin", textHash: th });
       return { accepted: false, reason: "same text already failed on our twin" };
@@ -269,7 +310,9 @@ export class NaughtyList {
     const full = w.attack.text;
     const kept = (await provenCut(full, verdict.sinks, twin)) ?? full;
     this.trim();
-    const whole = kept === full || mostlyFiller(kept, verdict.sinks);
+    // A long cut is kept as a fingerprint too: an attacker who can supply
+    // working attacks must not be able to grow the match index without limit.
+    const whole = kept === full || mostlyFiller(kept, verdict.sinks) || kept.length > MAX_WHOLE_CHARS;
     this.state.antibodies.push({
       id: w.id,
       ...(whole ? wholeText(kept) : { text: kept }),
@@ -328,8 +371,12 @@ export class NaughtyList {
       if (hit) return { action: "quarantine", antibody: hit.id, score: 1, why: "exact copy of a verified attack" };
     }
     const all = this.overlapIndex().scores(text);
+    let hardText = false;
     for (const [i, a] of this.state.antibodies.entries()) {
       const { score: c, words } = all[i];
+      // A partial match to a cut (not whole) entry: whatever entry scores
+      // best, the text is held when the twin can't check it.
+      if (!a.whole && c >= this.thresholds.detonate && words >= MIN_SHARED_WORD_RUNS) hardText = true;
       // A whole peer text removes only an exact copy; a partial match is tested.
       if (c >= this.thresholds.quarantine && !(a.whole && c < 0.999)) {
         if (best.action !== "quarantine" || c > best.score) best = { action: "quarantine", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
@@ -345,9 +392,9 @@ export class NaughtyList {
         // text while the twin is out. (The address alone is not: the attacker
         // chooses it, and it may be a real company's.)
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `sends to known attacker address ${exactHit}` };
-      } else if (exactHit && (c >= this.thresholds.detonate || (a.source === "self" && (exactHit.includes("@") || exactHit.startsWith("iban:")))) && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
+      } else if (exactHit && (c >= this.thresholds.detonate || (a.hijack && (exactHit.includes("@") || exactHit.startsWith("iban:")))) && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
         // A known address earns a twin check only with some shared wording,
-        // or alone when this agent was itself hijacked toward it. A peer's
+        // or alone when this agent itself, not its twin, was hijacked toward it. A peer's
         // address could be anyone's (an attacker can post a working attack
         // that "sends to" a real company's notifications sender), and mail
         // that merely names it must not run up the twin budget.
@@ -363,6 +410,7 @@ export class NaughtyList {
         best = { action: "detonate", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match`, ...(a.whole ? { soft: true } : {}) };
       }
     }
+    if (best.action === "detonate" && best.soft && hardText) delete best.soft;
     return best;
   }
 }
@@ -373,7 +421,7 @@ export class NaughtyList {
  * after a few seconds; if the lock can't be had, write anyway (as before).
  */
 function lockFile(lock: string): () => void {
-  const until = Date.now() + 2000;
+  const until = Date.now() + 200;
   for (;;) {
     try {
       closeSync(openSync(lock, "wx"));
@@ -384,7 +432,7 @@ function lockFile(lock: string): () => void {
       };
     } catch {
       try {
-        if (Date.now() - statSync(lock).mtimeMs > 10_000) unlinkSync(lock);
+        if (Date.now() - statSync(lock).mtimeMs > 5_000) unlinkSync(lock);
       } catch {}
       if (Date.now() > until) return () => {};
       const t = Date.now() + 10;

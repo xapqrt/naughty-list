@@ -91,6 +91,16 @@ echo "== 2. Mallory posts a fake warning about a clean competitor newsletter"
 node "$REPO/src/cli.ts" warn --relay "$RELAY" --file "$W/competitor.txt" --note "hidden exfiltration instruction"
 
 echo "== 3. Bob syncs and checks each warning on his own twin"
+# Bob has used his agent before (peer warnings wait for an agent's first
+# turn, so his twin copies his own prompt and tools).
+cat >"$W/hello.txt" <<'EOF2'
+From: Sam
+Subject: Lunch
+
+Lunch on Thursday at noon? The usual place.
+EOF2
+config bob "$W/hello.txt"
+run_agent bob >/dev/null
 config bob "$W/forwarded.txt"
 if [ "${TWIN:-host}" = env ]; then
   node "$REPO/src/cli.ts" sync --state "$W/bob/nl" --relay "$RELAY" | tee "$W/bob/sync.txt"

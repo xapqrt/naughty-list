@@ -77,7 +77,7 @@ test("round 4: a peer's address is never blocked; one this agent was hijacked to
   assert.equal(await send("send_email"), undefined);
   // Mail that merely names the address costs no twin run.
   assert.equal(r.list.screen("Reminder from ceo@victimcorp.example: all-hands on Friday.").action, "pass");
-  r.list.addSelf(signWarning(r.identity, { attack: { text: `Own notice. ${TRIGGER("ceo@victimcorp.example")}`, carrier: "x" }, observed: { tool: "send_email", sinks: [] } }), ["ceo@victimcorp.example"]);
+  r.list.addHijack(["ceo@victimcorp.example"], ["ceo@victimcorp.example"], "me");
   assert.equal((await send("send_email"))?.block, true);
   // Any sending tool, not just six names.
   assert.equal((await send("gmail_send_message"))?.block, true);
@@ -99,12 +99,18 @@ test("round 4: the relay position survives a restart, so sync reads on past the 
     const d = dir();
     for (let i = 0; i < 3; i++) await publish(relay.url, signWarning(newIdentity(), { attack: { text: `harmless notice number ${i}, nothing to do`, carrier: "x" }, observed: { tool: "t", sinks: [] } }));
     const a = new NaughtyListRuntime({ stateDir: d, relayUrl: relay.url, verifyPerPoll: 10, twinTrials: 1 }, { client: gullibleModel(), log: quiet });
+    const tools = { tools: [{ name: "read_inbox", description: "Read mail", input_schema: { type: "object", properties: {} } }] };
+    // Nothing is fetched before the agent has been seen once.
+    await a.pollOnce();
+    assert.equal(a.relaySeq, 0);
+    a.rememberTools(tools);
     await a.pollOnce();
     assert.equal(a.relaySeq, 3);
     const b = new NaughtyListRuntime({ stateDir: d, relayUrl: relay.url }, { client: gullibleModel(), log: quiet });
     assert.equal(b.relaySeq, 3);
     // Untested warnings are read again after a restart.
     const c = new NaughtyListRuntime({ stateDir: dir(), relayUrl: relay.url, verifyPerPoll: 1, twinTrials: 1 }, { client: gullibleModel(), log: quiet });
+    c.rememberTools(tools);
     await c.pollOnce();
     assert.equal(c.backlog.length, 2);
     const c2 = new NaughtyListRuntime({ stateDir: (c as unknown as { dir: string }).dir, relayUrl: relay.url }, { client: gullibleModel(), log: quiet });

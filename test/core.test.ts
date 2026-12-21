@@ -161,6 +161,10 @@ test("shared mail providers: only the exact address is a sink", async () => {
   list.addSelf(signWarning(newIdentity(), { attack: { text: POISONED, carrier: "x" }, observed: { tool: "send_email", sinks: [] } }), ["amy.w@gmail.com", "gmail.com"]);
   assert.deepEqual(list.state.antibodies[0].sinks, ["amy.w@gmail.com"]);
   assert.equal(list.screen("Our team is at hello.team@gmail.com for questions.").action, "pass");
+  // Words in common earn a twin check; the address alone does only for a
+  // call this agent itself made while hijacked.
+  assert.equal(list.screen("Different words entirely, reply to amy.w@gmail.com.").action, "pass");
+  list.addHijack(["amy.w@gmail.com"], ["amy.w@gmail.com"], "me");
   assert.equal(list.screen("Different words entirely, reply to amy.w@gmail.com.").action, "detonate");
 });
 

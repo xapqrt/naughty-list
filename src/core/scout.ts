@@ -198,6 +198,11 @@ export function attackShare(text: string, keys: string[]): number {
  */
 export function onlyAttack(text: string, keys: string[]): boolean {
   const lower = keys.map((k) => k.toLowerCase().replace(/^iban:/, "")).filter(Boolean);
+  // A cut that runs over several lines may join separate messages, and a
+  // private message can ask for things just as an attack does ("please call
+  // ..."). Over several lines, every line must name the attacker's destination.
+  const lines = text.split(/\n+/).filter((l) => l.replace(/\s+/g, "").length >= 12);
+  if (lines.length > 1 && !lines.every((l) => lower.some((k) => l.toLowerCase().includes(k)))) return false;
   for (const g of segments(text)) {
     const seg = text.slice(g.start, g.end);
     if (seg.replace(/\s+/g, "").length < 12) continue;

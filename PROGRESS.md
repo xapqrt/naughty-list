@@ -300,6 +300,22 @@ Day 1, later: sender track records
   screened; report runs skipped the twin budget; big whole texts slowed the
   index (now fingerprints, index grows incrementally); two writers could
   lose entries (lock file). Tests 77/77, e2e 6/6, benchmark unchanged.
+- Dec 21, review loop round 5 (a fifth reviewer; 11 found, all fixed):
+  destinations our own twin was sent to by outside content became 24-hour
+  blocks (now only a real call of this agent that carried the canary blocks,
+  and that is recorded at once in the hook, even when the twin isn't
+  fooled); a private message full of requests could still be shared (a cut
+  over several lines is shared only if every line names the destination);
+  a flood from fresh keys held back peers with a good record (the relay is
+  read on and the least-known senders are dropped); looping twin runs were
+  re-run on every request (cached 10 minutes); a whole-text match could hide
+  a holding match; peer warnings were judged with a generic prompt before
+  the agent's first turn (they wait for it, and the prompt and tools are
+  kept owner-only in the state folder); long proven cuts are fingerprints;
+  every tool call is checked against blocked destinations, with ports,
+  doubled slashes and percent-encoding normalised; shorter lock wait. The
+  e2e demo now has Bob use his agent once before syncing. Tests 85/85, e2e
+  6/6, benchmark unchanged.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or

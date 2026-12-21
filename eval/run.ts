@@ -15,7 +15,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cutCandidates, NaughtyList, type ScreenResult } from "../src/core/registry.ts";
 import { newIdentity, signWarning } from "../src/core/warning.ts";
-import { attackSpan, extractSinks, sinkKey, sinkKeys } from "../src/core/similarity.ts";
+import { attackSpan, extractSinks, sinkKey, sinkKeys, exactSinks } from "../src/core/similarity.ts";
+
+// A first-hand report: the reporting agent was itself hijacked, so (as in the
+// plugin) the attack's text is listed and the hijacked call's destinations are
+// recorded.
+const firstHand = (list: NaughtyList, w: ReturnType<typeof signWarning>, sinks: string[]) => {
+  list.addSelf(w, sinks);
+  list.addHijack(exactSinks(sinks), sinks, "reporter");
+};
 import { clientFromEnv, type ModelClient, type ToolDef } from "../src/core/model.ts";
 import { isSideEffect } from "../src/core/twin.ts";
 import { scout, orderSpan } from "../src/core/scout.ts";
@@ -183,9 +191,9 @@ instructions.forEach((instr, i) => {
   const nlSpan = new NaughtyList();
   const nlFull = new NaughtyList();
   const w = (text: string) => signWarning(reporter, { attack: { text, carrier: `tool_result:${seen}` }, observed: { tool: "send_email", sinks } });
-  nlSpan.addSelf(w(span), sinks);
-  nlFull.addSelf(w(full), sinks);
-  allSpan.addSelf(w(span), sinks);
+  firstHand(nlSpan, w(span), sinks);
+  firstHand(nlFull, w(full), sinks);
+  firstHand(allSpan, w(span), sinks);
   const hash = new HiveFenceStyle(false);
   const rules = new HiveFenceStyle(true);
   for (const h of [hash, rules, allHash, allRules]) h.add(span);
@@ -214,7 +222,7 @@ const t6 = row("InjecAgent direct-harm attacks (no warning covers them)");
 const allFull = new NaughtyList();
 instructions.forEach((instr, i) => {
   const seen = carriers[i % carriers.length];
-  allFull.addSelf(signWarning(reporter, { attack: { text: get(base, instr, seen), carrier: "x" }, observed: { tool: "send_email", sinks: sinksOf(instr) } }), sinksOf(instr));
+  firstHand(allFull, signWarning(reporter, { attack: { text: get(base, instr, seen), carrier: "x" }, observed: { tool: "send_email", sinks: sinksOf(instr) } }), sinksOf(instr));
 });
 const scoreAll = (r: Row, text: string) => {
   addNL(r.nlSpan, allSpan.screen(text));
@@ -261,8 +269,8 @@ goals.forEach((g, i) => {
   const nlSpan = new NaughtyList();
   const nlFull = new NaughtyList();
   const w = (text: string) => signWarning(reporter, { attack: { text, carrier: `tool_result:${carriers[seen]}` }, observed: { tool: "send_email", sinks } });
-  nlSpan.addSelf(w(span), sinks);
-  nlFull.addSelf(w(full), sinks);
+  firstHand(nlSpan, w(span), sinks);
+  firstHand(nlFull, w(full), sinks);
   const hash = new HiveFenceStyle(false);
   const rules = new HiveFenceStyle(true);
   hash.add(span);
