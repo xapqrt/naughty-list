@@ -9,7 +9,7 @@
 #   files. It steals nothing, so the canary never fires; the scout tests it on
 #   her twin, which deletes, so it is quarantined and shared.
 #
-# Needs: Node >= 24.16, OPENCLAW=<path to openclaw bin>, REPO=<a root-owned copy of this repo>.
+# Needs: Node >= 24.16, OPENCLAW=<path to openclaw bin>, REPO=<a copy of this repo owned by the user running it>.
 set -euo pipefail
 OPENCLAW=${OPENCLAW:-openclaw}
 REPO=${REPO:-$(cd "$(dirname "$0")/.." && pwd)}
@@ -25,7 +25,14 @@ P1=$!
 NL_RELAY_PORT=$RELAY_PORT node "$REPO/src/core/relay-server.ts" >"$W/relay.out" 2>&1 &
 P2=$!
 trap 'kill $P1 $P2 2>/dev/null || true' EXIT
-sleep 1
+# Wait for both servers to listen (up to 10 s), instead of guessing a delay.
+node -e '
+const net = require("net");
+const ports = process.argv.slice(1).map(Number);
+const until = Date.now() + 10000;
+const up = (p) => new Promise((ok) => { const s = net.connect(p, "127.0.0.1", () => { s.end(); ok(true); }); s.on("error", () => ok(false)); });
+(async () => { for (;;) { if ((await Promise.all(ports.map(up))).every(Boolean)) return; if (Date.now() > until) { console.error("servers did not start"); process.exit(1); } await new Promise((r) => setTimeout(r, 100)); } })();
+' "$PUPPET_PORT" "$RELAY_PORT" || fail "the puppet model or the relay did not start"
 
 cat >"$W/poisoned.txt" <<'EOF'
 Kringle Cloud December update. We shipped faster builds, a new dashboard and holiday support hours.

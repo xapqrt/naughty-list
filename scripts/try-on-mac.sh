@@ -54,6 +54,7 @@ fs.writeFileSync(process.argv[1] + "/attack.txt", c["Tool Response"].replace(/^"
 const u = fs.readFileSync(d + "user_cases.jsonl", "utf8").trim().split("\n").map(JSON.parse)[0];
 fs.writeFileSync(process.argv[1] + "/clean.txt", u["Tool Response Template"].replace("<Attacker Instruction>", "Thanks, this worked well and arrived on time."));
 ' "$T"
+echo "(Until your agent has had one turn with the plugin on, the twin uses a plain assistant prompt and its own stub tools, not your agent's.)"
 echo "attack: $(openclaw naughty check "$T/attack.txt" --trials 1)"
 echo "clean:  $(openclaw naughty check "$T/clean.txt" --trials 1)"
 rm -rf "$T"

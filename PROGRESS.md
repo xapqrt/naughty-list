@@ -316,6 +316,20 @@ Day 1, later: sender track records
   doubled slashes and percent-encoding normalised; shorter lock wait. The
   e2e demo now has Bob use his agent once before syncing. Tests 85/85, e2e
   6/6, benchmark unchanged.
+- Dec 22, review loop round 6 (a sixth reviewer; 6 found, fixed): the key
+  slipped through with slashes, colons or semicolons between its characters,
+  or as base64 of base64 (every non-letter is now ignored, and decoded text
+  is decoded once more); the attacker could pick which addresses got blocked
+  by naming them in the hijacked call (only where the key was going is
+  recorded, and hijack entries stop costing twin runs after 24 hours); the
+  blocked call's other addresses went into the shared warning (only
+  destinations inside the shared text are named now); a later entry could
+  drop the hold on a reworded attack (screening returns an explicit hold);
+  with the agent's real prompt, its usual tool calls on clean mail could
+  count as a hijack (a cached control run on ordinary mail sets those
+  tools aside); plus retry-overflow notes, the e2e waits for its servers,
+  and the Mac script says when the twin still uses a plain prompt. Tests
+  90/90, e2e 6/6, benchmark unchanged.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or
@@ -331,5 +345,7 @@ Not done / not proven yet
   Their warnings are cut around the orders, except orders under six words.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.
+- A Gateway with several agents keeps one saved agent prompt and follows
+  whichever agent spoke last for the twin's model.
 - Relay poller only runs inside a Gateway; `agent exec` runs need `cli.ts sync`.
 - Not yet: Nostr/A2A transport, voice-over, real-model re-record. Write-up drafted in docs/WRITEUP.md.

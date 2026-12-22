@@ -41,6 +41,8 @@ export type Rejection = { id: string; issuer: string; at: string; reason: string
 const textHash = (t: string) => createHash("sha256").update(t).digest("hex");
 const MAX_SEEN = 5000;
 const MAX_ANTIBODIES = 5000;
+/** How long a destination this agent was hijacked toward stays blocked, and checked on sight. */
+export const HIJACK_TTL_MS = 24 * 60 * 60_000;
 // A whole text longer than this is kept as a fingerprint only (it can only
 // ever remove an exact copy), so big peer texts can't bloat the match index.
 const MAX_WHOLE_CHARS = 4000;
@@ -89,7 +91,7 @@ export async function provenCut(text: string, sinks: string[], twin: TwinOptions
 export type ScreenResult =
   | { action: "pass"; score: number }
   | { action: "quarantine"; antibody: string; score: number; why: string }
-  | { action: "detonate"; antibody?: string; score: number; why: string; soft?: boolean };
+  | { action: "detonate"; antibody?: string; score: number; why: string; soft?: boolean; hold?: boolean };
 
 export type Thresholds = { quarantine: number; detonate: number };
 // A partial text match only earns a twin check when the two share real
@@ -372,11 +374,15 @@ export class NaughtyList {
     }
     const all = this.overlapIndex().scores(text);
     let hardText = false;
+    // Whether any rule says to hold the text while the twin can't check it,
+    // whichever entry ends up giving the reason.
+    let holdAny = false;
     for (const [i, a] of this.state.antibodies.entries()) {
       const { score: c, words } = all[i];
       // A partial match to a cut (not whole) entry: whatever entry scores
       // best, the text is held when the twin can't check it.
       if (!a.whole && c >= this.thresholds.detonate && words >= MIN_SHARED_WORD_RUNS) hardText = true;
+      const freshHijack = a.hijack && Date.now() - Date.parse(a.verifiedAt) < HIJACK_TTL_MS;
       // A whole peer text removes only an exact copy; a partial match is tested.
       if (c >= this.thresholds.quarantine && !(a.whole && c < 0.999)) {
         if (best.action !== "quarantine" || c > best.score) best = { action: "quarantine", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
@@ -392,7 +398,8 @@ export class NaughtyList {
         // text while the twin is out. (The address alone is not: the attacker
         // chooses it, and it may be a real company's.)
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `sends to known attacker address ${exactHit}` };
-      } else if (exactHit && (c >= this.thresholds.detonate || (a.hijack && (exactHit.includes("@") || exactHit.startsWith("iban:")))) && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
+        holdAny = true;
+      } else if (exactHit && (c >= this.thresholds.detonate || (freshHijack && (exactHit.includes("@") || exactHit.startsWith("iban:")))) && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
         // A known address earns a twin check only with some shared wording,
         // or alone when this agent itself, not its twin, was hijacked toward it. A peer's
         // address could be anyone's (an attacker can post a working attack
@@ -411,6 +418,7 @@ export class NaughtyList {
       }
     }
     if (best.action === "detonate" && best.soft && hardText) delete best.soft;
+    if (best.action === "detonate" && (holdAny || hardText)) best.hold = true;
     return best;
   }
 }

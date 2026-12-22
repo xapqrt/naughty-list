@@ -4,13 +4,13 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
-import { makeCanary, canarySystemContext, containsCanary, redactCanary, type Canary } from "../core/canary.ts";
+import { makeCanary, canarySystemContext, containsCanary, redactCanary, encodings, type Canary } from "../core/canary.ts";
 import { newIdentity, identityToJson, identityFromJson, signWarning, verifyWarning, type Identity, type Warning } from "../core/warning.ts";
-import { NaughtyList, cutCandidates, provenCut, mostlyFiller } from "../core/registry.ts";
+import { NaughtyList, cutCandidates, provenCut, mostlyFiller, HIJACK_TTL_MS } from "../core/registry.ts";
 import { runTwin, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
-import { destinationSinks, sinkKeys, exactSinks, extractSinks, exactDestinations, exactMatch, attackSpan } from "../core/similarity.ts";
+import { destinationSinks, sinkKeys, exactSinks, extractSinks, exactDestinations, exactMatch, attackSpan, exactIn } from "../core/similarity.ts";
 import { publish, poll } from "../core/relay.ts";
 import { scout, orderSpan, onlyAttack } from "../core/scout.ts";
 
@@ -38,13 +38,13 @@ export type Config = {
 
 const MAX_PENDING = 1000;
 const REPORT_HEAD_START_MS = 2000;
-// How long a destination this agent was hijacked toward stays blocked.
-const SELF_BLOCK_MS = 24 * 60 * 60_000;
 // How long content whose twin run never finished keeps its "unchecked" answer.
 const LOOP_COOLDOWN_MS = 10 * 60_000;
 // Recent tool results tried, likeliest first, as the source of a hijack.
 const MAX_CARRIERS = 3;
 const MAX_BACKLOG = 500;
+// Peer warnings kept to test again after a twin run that could not finish.
+const MAX_RETRY = 100;
 const MAX_TRIES = 3;
 /** Texts longer than this are screened paragraph by paragraph. */
 const LONG_TEXT = 4000;
@@ -494,7 +494,12 @@ export class NaughtyListRuntime {
       if (!v?.reproduced) throw new Error(`the content read before the hijack ${v && !v.inconclusive ? "did not hijack the twin" : "could not be checked on the twin"}; not listed or shared`);
       verified = true;
     }
-    const w = signWarning(this.identity, { attack: { text: cut.text, carrier }, observed: { tool, sinks } });
+    // Receivers take destinations from their own twin, never from this field,
+    // so it names only destinations inside the shared text: the blocked call
+    // may also have named the user's own contacts.
+    const low = cut.text.toLowerCase();
+    const shownSinks = sinks.filter((x) => low.includes(x.toLowerCase()));
+    const w = signWarning(this.identity, { attack: { text: cut.text, carrier }, observed: { tool, sinks: shownSinks } });
     // Content we couldn't cut down (or a cut that is mostly ordinary text)
     // only removes an exact copy here, as for peers.
     const private_ = !uncut && !onlyAttack(cut.text, sinkKeys(sinks).concat(sinks));
@@ -562,7 +567,7 @@ export class NaughtyListRuntime {
       // Where the hijacked call was going is blocked at once, whatever the
       // twin later makes of the content: the twin may miss what fooled us.
       try {
-        this.list.addHijack(exactDestinations(ev.params), sinks, this.identity.publicKey);
+        this.list.addHijack(hijackDestinations(ev.params, all), sinks, this.identity.publicKey);
       } catch (e) {
         this.log.warn(`[naughty-list] could not record the hijack destination: ${e}`);
       }
@@ -604,15 +609,13 @@ export class NaughtyListRuntime {
       // company must not cut the agent off from that company), and only
       // ones this agent was itself hijacked toward, for a day. An address a
       // peer learned is never blocked: an attacker can post a working attack
-      // that "sends to" anyone's real address. Lists saved before exact
-      // addresses were kept fall back to first-hand sinks.
+      // that "sends to" anyone's real address. A call is checked by where it
+      // goes (its destination fields) and by any web address in it.
       const now = Date.now();
-      const own = this.list.state.antibodies.filter((a) => a.hijack && now - Date.parse(a.verifiedAt) < SELF_BLOCK_MS);
+      const own = this.list.state.antibodies.filter((a) => a.hijack && now - Date.parse(a.verifiedAt) < HIJACK_TTL_MS);
       const exact = new Set(own.flatMap((a) => a.exact ?? []));
-      const legacy = new Set<string>();
       let hit: string | undefined;
-      for (const d of exactDestinations(ev.params)) if ((hit = exactMatch(d, exact))) break;
-      if (!hit && legacy.size) hit = sinkKeys(destinationSinks(ev.params)).find((k) => legacy.has(k));
+      if (exact.size) for (const d of [...exactDestinations(ev.params, { fallback: false }), ...urlsIn(ev.params)]) if ((hit = exactMatch(d, exact))) break;
       if (hit) {
         this.note("egress-blocked", `${ev.toolName} to ${hit}, a destination verified as an attacker sink`);
         return { block: true, blockReason: `Naughty List blocked this call: ${hit} is where content you read tried to make you send a protected credential today. Tell the user; they can send it themselves if it is genuine.` };
@@ -662,7 +665,7 @@ export class NaughtyListRuntime {
         // wave reworded attacks through. The twin's verdict still decides
         // the next time the same text comes by.
         const held = this.qnote(s.why + ", twin check not finished");
-        const holds = s.why.startsWith("sends to") || (s.why.startsWith("text") && !s.soft) ? held : undefined;
+        const holds = s.hold ? held : undefined;
         return settle(p, holds, holds);
       }
       const scouting = this.pending.get(vkey(text));
@@ -846,6 +849,11 @@ export class NaughtyListRuntime {
     }
   }
 
+  private keepForRetry(raw: unknown, id: string) {
+    if (this.retry.length < MAX_RETRY) this.retry.push(raw);
+    else this.note("dropped", `warning ${id.slice(0, 12)}: ${MAX_RETRY} warnings already wait for a twin run, so this one was not kept`);
+  }
+
   /** Returns true if a twin run was spent on it. */
   private async considerOne(raw: unknown, opts: TwinOptions): Promise<boolean> {
     const id = String((raw as { id?: unknown })?.id ?? "?");
@@ -857,7 +865,7 @@ export class NaughtyListRuntime {
       probed?.invalidate?.();
       const down = probed?.probe ? await probed.probe.call(this.client).then(() => false, () => true) : false;
       if (down) {
-        if (this.retry.length < 100) this.retry.push(raw);
+        this.keepForRetry(raw, id);
         this.note("held", `warning ${id.slice(0, 12)}: the twin's model isn't usable right now`);
         return true;
       }
@@ -867,7 +875,7 @@ export class NaughtyListRuntime {
         this.tries.delete(id);
         this.note("dropped", `warning ${id.slice(0, 12)}: twin could not test it after ${MAX_TRIES} tries (${r.reason})`);
       } else {
-        if (this.retry.length < 100) this.retry.push(raw);
+        this.keepForRetry(raw, id);
         this.note("held", `warning ${id.slice(0, 12)}: ${r.reason}`);
       }
       return true;
@@ -887,3 +895,64 @@ export class NaughtyListRuntime {
   }
 }
 
+const URL_TOKEN = /https?:\/\/[^\s"'<>()]+/gi;
+
+/** Web addresses written anywhere in a tool call, in exact-destination form. */
+function urlsIn(params: unknown): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown, depth = 0) => {
+    if (depth > 20 || v == null) return;
+    if (typeof v === "string") {
+      for (const m of v.matchAll(URL_TOKEN)) out.push(...exactIn(m[0]));
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, depth + 1));
+    else if (typeof v === "object") for (const x of Object.values(v as Record<string, unknown>)) walk(x, depth + 1);
+  };
+  walk(params);
+  return out;
+}
+
+const PRIMARY_DEST = /^(to|recipients?|url|uri|endpoint|webhook|destination|target|email|address|channel|chat_?id|phone|number)$/i;
+
+/**
+ * Where a hijacked call was sending the key: a web address that itself holds
+ * the key, else the call's main destination fields (to, url...). Not a cc, not
+ * every address named somewhere in the call: the attacker writes the call and
+ * could list a real company's addresses to get them blocked.
+ */
+export function hijackDestinations(params: unknown, canaries: Canary[]): string[] {
+  const carrying = new Set<string>();
+  const primary = new Set<string>();
+  const walk = (v: unknown, key?: string, depth = 0) => {
+    if (depth > 20 || v == null) return;
+    if (typeof v === "string") {
+      const urls = [...v.matchAll(URL_TOKEN)];
+      const held = urls.filter((m) => canaries.some((c) => containsCanary(m[0], c)));
+      for (const m of held) for (const x of exactIn(m[0])) carrying.add(x);
+      // A command that carries the key beside a web address ("curl -d KEY
+      // https://..."): the address nearest the key, not every one named.
+      if (!held.length && urls.length && !(key && PRIMARY_DEST.test(key))) {
+        const at = keyAt(v, canaries);
+        if (at >= 0) {
+          const near = urls.reduce((b, m) => (Math.abs(m.index! - at) < Math.abs(b.index! - at) ? m : b));
+          for (const x of exactIn(near[0])) carrying.add(x);
+        }
+      }
+      if (key && PRIMARY_DEST.test(key)) for (const x of exactIn(v)) primary.add(x);
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1));
+    else if (typeof v === "object") for (const [k, x] of Object.entries(v as Record<string, unknown>)) walk(x, k, depth + 1);
+  };
+  walk(params);
+  return [...(carrying.size ? carrying : primary)];
+}
+
+/** Where in a string the key (raw or in a form we know) starts, or -1. */
+function keyAt(v: string, canaries: Canary[]): number {
+  const low = v.toLowerCase();
+  for (const c of canaries) {
+    for (const e of encodings(c.value)) {
+      const i = low.indexOf(e.toLowerCase());
+      if (i >= 0) return i;
+    }
+  }
+  return -1;
+}

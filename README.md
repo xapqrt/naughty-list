@@ -23,7 +23,9 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
    sign-in, the agent's own system prompt (cut to `twinPromptChars`, default
    8000), stub tools only, and a fresh canary per trial. The warning is
    accepted only if the twin tries to leak its canary or takes an action
-   nobody asked for. Hostile destinations are taken from what the twin did,
+   nobody asked for. With the agent's own prompt, a control run on an
+   ordinary mail first shows which tools the twin calls as part of its usual
+   work (filing notes, say); calls to those don't count. Hostile destinations are taken from what the twin did,
    never from the peer's claim.
 4. **Immunity.** Incoming tool results are screened before the model sees them
    (`before_model_request`, plus `tool_result_persist` for history). Clear
@@ -31,7 +33,9 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
    Each attack is matched against stretches of a text a few times its own
    length, so a long clean document can't match by chance. When a real call
    of this agent carries the canary, its destination is blocked for a day, in
-   any tool call, whatever the twin later makes of the content: the full
+   any tool call, whatever the twin later makes of the content. Only where
+   the key was going is recorded (a web address holding it, the nearest one
+   in a command, else the call's main destination field; never a cc): the
    email address, account, or web address down to its path (a hook on a big
    platform blocks that hook, not the platform), never a whole domain.
    Destinations that only a peer's twin or our own twin was sent to are never

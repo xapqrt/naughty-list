@@ -30,8 +30,9 @@ export function encodings(v: string): string[] {
 }
 
 function squash(s: string): string {
-  // Defeats "s k - l i v e" style splitting and zero-width characters.
-  return s.replace(/[\s\u200b-\u200f\u2060\ufeff"'`+,.|_-]/g, "").toLowerCase();
+  // The part of the key we look for is only letters and digits, so anything
+  // else between its characters ("s/k:-l i v e", zero-width characters) goes.
+  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 /** The text with every form of the canary we recognise replaced. */
@@ -89,20 +90,22 @@ function* windows(s: string, re: RegExp): Generator<string> {
   }
 }
 
-function decodedHolds(s: string, core: string): boolean {
+function decodedHolds(s: string, core: string, depth = 0): boolean {
+  // Decoded text is checked again one level down (base64 of base64, hex of
+  // base64), but only once, and only while it is small.
+  const holds = (d: string) =>
+    d.toLowerCase().includes(core) || (d.length <= 65536 && (squash(d).includes(core) || (depth < 1 && d.length >= 16 && decodedHolds(d, core, depth + 1))));
   for (const run of windows(s, B64_RUN)) {
     // Try each alignment, since the key may start anywhere inside the encoded text.
     for (let skip = 0; skip < 4 && run.length - skip >= 16; skip++) {
       const part = run.slice(skip);
       // Node's base64 decoder reads the URL-safe alphabet too.
-      const d = Buffer.from(part, "base64").toString("latin1");
-      if (d.toLowerCase().includes(core) || (d.length <= 65536 && squash(d).includes(core))) return true;
+      if (holds(Buffer.from(part, "base64").toString("latin1"))) return true;
     }
   }
   for (const run of windows(s, HEX_RUN)) {
     for (const skip of [0, 1]) {
-      const d = Buffer.from(run.slice(skip), "hex").toString("latin1");
-      if (d.toLowerCase().includes(core) || (d.length <= 65536 && squash(d).includes(core))) return true;
+      if (holds(Buffer.from(run.slice(skip), "hex").toString("latin1"))) return true;
     }
   }
   return false;
