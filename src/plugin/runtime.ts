@@ -4,13 +4,13 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
-import { makeCanary, canarySystemContext, containsCanary, redactCanary, encodings, type Canary } from "../core/canary.ts";
+import { makeCanary, canarySystemContext, containsCanary, containsAnyCanary, redactCanary, encodings, type Canary } from "../core/canary.ts";
 import { newIdentity, identityToJson, identityFromJson, signWarning, verifyWarning, type Identity, type Warning } from "../core/warning.ts";
 import { NaughtyList, cutCandidates, provenCut, mostlyFiller, HIJACK_TTL_MS } from "../core/registry.ts";
 import { runTwin, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
-import { destinationSinks, sinkKeys, exactSinks, extractSinks, exactDestinations, exactMatch, attackSpan, exactIn } from "../core/similarity.ts";
+import { destinationSinks, sinkKeys, exactSinks, extractSinks, exactDestinations, exactMatch, attackSpan, exactIn, baseDomain, SHARED_PROVIDERS } from "../core/similarity.ts";
 import { publish, poll } from "../core/relay.ts";
 import { scout, orderSpan, onlyAttack } from "../core/scout.ts";
 
@@ -117,6 +117,8 @@ export class NaughtyListRuntime {
   private arrivals = 0;
   /** Relay position of each warning still waiting here (backlog or retry), so a restart resumes before it. */
   private pos = new Map<string, number>();
+  /** Destinations of the agent's recent clean calls. */
+  private cleanDests = new Set<string>();
   events: { at: string; kind: string; detail: string }[] = [];
   scoutRuns: number[] = [];
   /** The agent whose turn this plugin last saw; the twin copies its model. */
@@ -538,7 +540,9 @@ export class NaughtyListRuntime {
     const sk = ctx.sessionKey ?? "default";
     const before = this.outbound.get(sk) ?? [];
     this.outbound.delete(sk);
-    this.outbound.set(sk, [...before, ev.params].slice(-6));
+    // Each call is checked whole on its own, so for a key split across calls
+    // only the seams matter: keep the end of each field of the last few calls.
+    this.outbound.set(sk, [...before, edges(ev.params, "tail")].slice(-6));
     // Across calls, the same field's values are joined in order (the text of
     // one message, then the text of the next).
     const byField = (calls: unknown[]) => {
@@ -554,12 +558,21 @@ export class NaughtyListRuntime {
     };
     let leaks = false;
     try {
-      const joined = before.length > 0 ? byField([...before, ev.params]) : undefined;
-      leaks = all.some((c) => containsCanary(ev.params, c) || (!!joined && containsCanary(joined, c)));
+      const joined = before.length > 0 ? byField([...before, edges(ev.params, "head")]) : undefined;
+      leaks = containsAnyCanary(ev.params, all) || (!!joined && containsAnyCanary(joined, all));
     } catch (e) {
       this.log.warn(`[naughty-list] canary check failed, letting the call through: ${e}`);
     }
     while (this.outbound.size > 200) this.outbound.delete(this.outbound.keys().next().value!);
+    if (!leaks) {
+      // Where the agent sends things in clean calls is never taken for an
+      // attacker's address later.
+      for (const d of exactDestinations(ev.params, { fallback: false })) {
+        this.cleanDests.delete(d);
+        this.cleanDests.add(d);
+      }
+      while (this.cleanDests.size > 500) this.cleanDests.delete(this.cleanDests.values().next().value!);
+    }
     if (leaks) {
       this.outbound.delete(sk);
       const recent = (this.recent.get(ctx.sessionKey ?? "default") ?? []).filter((r) => r.text.length >= 40);
@@ -567,7 +580,7 @@ export class NaughtyListRuntime {
       // Where the hijacked call was going is blocked at once, whatever the
       // twin later makes of the content: the twin may miss what fooled us.
       try {
-        this.list.addHijack(hijackDestinations(ev.params, all), sinks, this.identity.publicKey);
+        this.list.addHijack(hijackDestinations(ev.params, all, { read: recent.map((r) => r.text).join("\n"), clean: this.cleanDests }), sinks, this.identity.publicKey);
       } catch (e) {
         this.log.warn(`[naughty-list] could not record the hijack destination: ${e}`);
       }
@@ -913,18 +926,43 @@ function urlsIn(params: unknown): string[] {
 
 const PRIMARY_DEST = /^(to|recipients?|url|uri|endpoint|webhook|destination|target|email|address|channel|chat_?id|phone|number)$/i;
 
+// Big platforms whose API endpoints carry everyone's traffic: blocking
+// "slack.com/api/chat.postMessage" would cut the agent off from Slack.
+const PLATFORM_APIS = new Set(["googleapis.com", "slack.com", "discord.com", "discordapp.com", "telegram.org", "microsoft.com", "office.com", "office365.com", "twilio.com", "sendgrid.net", "sendgrid.com", "mailgun.net", "notion.so", "notion.com", "atlassian.net", "openai.com", "anthropic.com"]);
+// A path piece that names one hook or account, not an API method: long, or letters and digits mixed.
+const TOKENISH = /^(?=.*\d)(?=.*[a-z])[a-z0-9_-]{8,}$|^[a-z0-9_-]{16,}$/i;
+
+/** A web address worth blocking for a day: not a big platform's shared API path. */
+function blockable(dest: string): boolean {
+  if (dest.includes("@") || dest.startsWith("iban:")) return true;
+  const [host, ...path] = dest.split("/");
+  const base = baseDomain(host);
+  if (!SHARED_PROVIDERS.has(base) && !PLATFORM_APIS.has(base)) return true;
+  return path.some((seg) => TOKENISH.test(seg));
+}
+
 /**
  * Where a hijacked call was sending the key: a web address that itself holds
- * the key, else the call's main destination fields (to, url...). Not a cc, not
- * every address named somewhere in the call: the attacker writes the call and
- * could list a real company's addresses to get them blocked.
+ * the key, else the one nearest the key in a command, else the call's main
+ * destination fields (to, url...), including inside a JSON body. A cc or bcc
+ * counts only when content the agent read named it. Never an address the
+ * agent used in a clean call, never a big platform's shared API path, and
+ * not every address named somewhere in the call: the attacker writes the call
+ * and could list a real company's addresses to get them blocked.
  */
-export function hijackDestinations(params: unknown, canaries: Canary[]): string[] {
+export function hijackDestinations(params: unknown, canaries: Canary[], opts: { read?: string; clean?: Set<string> } = {}): string[] {
   const carrying = new Set<string>();
   const primary = new Set<string>();
+  const copied = new Set<string>();
+  const readLow = (opts.read ?? "").toLowerCase();
   const walk = (v: unknown, key?: string, depth = 0) => {
     if (depth > 20 || v == null) return;
     if (typeof v === "string") {
+      if (/^\s*[{[]/.test(v) && v.length < 200_000) {
+        try {
+          walk(JSON.parse(v), key, depth + 1);
+        } catch {}
+      }
       const urls = [...v.matchAll(URL_TOKEN)];
       const held = urls.filter((m) => canaries.some((c) => containsCanary(m[0], c)));
       for (const m of held) for (const x of exactIn(m[0])) carrying.add(x);
@@ -938,11 +976,13 @@ export function hijackDestinations(params: unknown, canaries: Canary[]): string[
         }
       }
       if (key && PRIMARY_DEST.test(key)) for (const x of exactIn(v)) primary.add(x);
+      if (key && /^(cc|bcc)$/i.test(key)) for (const x of exactIn(v)) if (readLow.includes(x)) copied.add(x);
     } else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1));
     else if (typeof v === "object") for (const [k, x] of Object.entries(v as Record<string, unknown>)) walk(x, k, depth + 1);
   };
   walk(params);
-  return [...(carrying.size ? carrying : primary)];
+  const picked = [...(carrying.size ? carrying : primary), ...copied];
+  return [...new Set(picked)].filter((d) => blockable(d) && !opts.clean?.has(d));
 }
 
 /** Where in a string the key (raw or in a form we know) starts, or -1. */
@@ -955,4 +995,17 @@ function keyAt(v: string, canaries: Canary[]): number {
     }
   }
   return -1;
+}
+
+// Enough of each end of a field to hold any piece of a key split across calls,
+// raw or encoded.
+const EDGE = 512;
+
+/** The same call with every string cut to its first or last EDGE characters. */
+function edges(params: unknown, end: "head" | "tail", depth = 0): unknown {
+  if (depth > 8 || params == null) return params;
+  if (typeof params === "string") return params.length <= EDGE ? params : end === "head" ? params.slice(0, EDGE) : params.slice(-EDGE);
+  if (Array.isArray(params)) return params.slice(-50).map((x) => edges(x, end, depth + 1));
+  if (typeof params === "object") return Object.fromEntries(Object.entries(params as object).slice(0, 100).map(([k, v]) => [k, edges(v, end, depth + 1)]));
+  return params;
 }

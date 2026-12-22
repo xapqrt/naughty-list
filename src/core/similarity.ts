@@ -13,6 +13,11 @@ const CONFUSABLE: Record<string, string> = {
 };
 const CONFUSABLE_RE = new RegExp(`[${Object.keys(CONFUSABLE).join("")}]`, "g");
 
+/** Accents off and look-alike letters (Cyrillic, Greek) turned into plain Latin ones, lower case. */
+export function unconfuse(s: string): string {
+  return s.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(CONFUSABLE_RE, (ch) => CONFUSABLE[ch] ?? ch);
+}
+
 export function normalize(s: string): string {
   return s
     .normalize("NFKC")

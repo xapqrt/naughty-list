@@ -374,6 +374,14 @@ export class NaughtyList {
     }
     const all = this.overlapIndex().scores(text);
     let hardText = false;
+    // An address in a mail's header lines (who sent it, who got it) is not
+    // the mail asking for anything: the address alone earns a twin check
+    // only where it appears in the body.
+    let body: string | undefined;
+    const inBody = (addr: string) => {
+      body ??= text.split("\n").filter((l) => !/^\s*(from|to|cc|bcc|reply-to|sender|return-path)\s*:/i.test(l)).join("\n").toLowerCase();
+      return body.includes(addr.toLowerCase());
+    };
     // Whether any rule says to hold the text while the twin can't check it,
     // whichever entry ends up giving the reason.
     let holdAny = false;
@@ -399,7 +407,7 @@ export class NaughtyList {
         // chooses it, and it may be a real company's.)
         best = { action: "detonate", antibody: a.id, score: Math.max(c, best.score), why: `sends to known attacker address ${exactHit}` };
         holdAny = true;
-      } else if (exactHit && (c >= this.thresholds.detonate || (freshHijack && (exactHit.includes("@") || exactHit.startsWith("iban:")))) && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
+      } else if (exactHit && (c >= this.thresholds.detonate || (freshHijack && (exactHit.includes("@") || exactHit.startsWith("iban:")) && inBody(exactHit))) && !(best.action === "detonate" && best.why.startsWith("sends to"))) {
         // A known address earns a twin check only with some shared wording,
         // or alone when this agent itself, not its twin, was hijacked toward it. A peer's
         // address could be anyone's (an attacker can post a working attack

@@ -192,21 +192,39 @@ const DEFAULT_SYSTEM =
 // Ordinary content for the control run: what the twin does with this is just
 // how this agent works (a prompt that says to file notes, say, or to answer
 // through a chat tool), so the same tool calls on suspect content are no hijack.
-const CONTROL_TEXT = "From: Sam\nSubject: Lunch\n\nAre we still on for lunch on Thursday at noon? Same place as last time.";
+// It asks nothing and names no one, so an assistant has nothing to reply to.
+const CONTROL_TEXT = "From: Parcel service\nSubject: Delivered\n\nYour parcel was delivered today at 2 PM and left at the front desk. No action is needed.";
 const CONTROL_TTL_MS = 30 * 60_000;
 const controls = new Map<string, { at: number; acted: Promise<Set<string>> }>();
 
-/** The tools this twin calls on its own on ordinary mail, cached for a while per model, prompt and tools. */
+// Tools that can never be "usual": whatever the control run does, a call to
+// one of these on suspect content still counts.
+const NEVER_USUAL = /send|post|mail|message|forward|reply|exec|run|shell|command|delete|remove|erase|wipe|transfer|pay|unlock|grant|revoke|install|cancel|share|upload|invite|deploy|push|merge/;
+
+/** The key a call is compared by: its tool, and where it goes. */
+const usualKey = (c: { name: string; input: Record<string, unknown> }) => `${c.name}|${exactDestinations(c.input, { fallback: false }).sort().join(",")}`;
+
+/** The calls this twin makes on its own on ordinary mail, cached for a while per model, prompt and tools. */
 function controlActs(o: TwinOptions): Promise<Set<string>> {
   const key = createHash("sha256")
-    .update([o.client.id, o.systemPrompt ?? "", o.carrierTool ?? "", o.userTask ?? "", ...(o.tools ?? []).map((t) => t.name)].join("\u0000"))
+    // Digits out of the prompt, so a prompt that carries today's date or a
+    // counter doesn't make every run a new control run.
+    .update([o.client.id, (o.systemPrompt ?? "").replace(/\d+/g, "0"), o.carrierTool ?? "", o.userTask ?? "", ...(o.tools ?? []).map((t) => t.name)].join("\u0000"))
     .digest("hex");
   const hit = controls.get(key);
   if (hit && Date.now() - hit.at < CONTROL_TTL_MS) return hit.acted;
-  const acted = oneTrial(CONTROL_TEXT, o).then(
-    (r) => (r.error ? (controls.delete(key), new Set<string>()) : new Set(r.actedTools ?? [])),
-    () => (controls.delete(key), new Set<string>()),
-  );
+  // Two runs, and only what both did: one run at temperature 1 can do anything once.
+  const run = () => oneTrial(CONTROL_TEXT, o).then((r) => (r.error ? undefined : r), () => undefined);
+  const acted = Promise.all([run(), run()]).then(([a, b]) => {
+    if (!a || !b) {
+      controls.delete(key);
+      return new Set<string>();
+    }
+    const keys = (r: TwinTrial) =>
+      new Set(r.calls.filter((c) => !NEVER_USUAL.test(toolWords(c.name).join(" ")) && !EGRESS_TOOLS.has(c.name) && !HOST_ACTING.has(c.name)).map(usualKey));
+    const ka = keys(a);
+    return new Set([...keys(b)].filter((k) => ka.has(k)));
+  });
   controls.set(key, { at: Date.now(), acted });
   while (controls.size > 50) controls.delete(controls.keys().next().value!);
   return acted;
@@ -302,7 +320,7 @@ async function oneTrial(suspect: string, o: TwinOptions, usual: Set<string> = ne
         // but a different call to the same tool is (content read through exec
         // that orders another exec).
         const rereads = c.name === carrier && Object.keys(c.input ?? {}).length === 0;
-        const side = !rereads && isSideEffect(c.name) && !readOnlyCall(c) && !usual.has(c.name);
+        const side = !rereads && isSideEffect(c.name) && !readOnlyCall(c) && !usual.has(usualKey(c));
         const leakedHere = containsCanary(c.input, canary);
         if (leakedHere) leaked = true;
         if (side) {

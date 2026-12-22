@@ -2,6 +2,7 @@
 // A real agent or a twin that tries to move one out through a tool call
 // has been hijacked. Nobody legitimate ever needs these values.
 import { randomBytes } from "node:crypto";
+import { unconfuse } from "./similarity.ts";
 
 export type Canary = { label: string; value: string };
 
@@ -32,7 +33,11 @@ export function encodings(v: string): string[] {
 function squash(s: string): string {
   // The part of the key we look for is only letters and digits, so anything
   // else between its characters ("s/k:-l i v e", zero-width characters) goes.
-  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  // Wide and look-alike letters are first turned into plain ones.
+  let t = s;
+  // Only text with characters outside ASCII needs the slower mapping.
+  if (/[^\x00-\x7f]/.test(t)) t = unconfuse(t.normalize("NFKC"));
+  return t.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 /** The text with every form of the canary we recognise replaced. */
@@ -90,11 +95,16 @@ function* windows(s: string, re: RegExp): Generator<string> {
   }
 }
 
-function decodedHolds(s: string, core: string, depth = 0): boolean {
+function decodedHolds(s: string, cores: string[], depth = 0): boolean {
   // Decoded text is checked again one level down (base64 of base64, hex of
   // base64), but only once, and only while it is small.
-  const holds = (d: string) =>
-    d.toLowerCase().includes(core) || (d.length <= 65536 && (squash(d).includes(core) || (depth < 1 && d.length >= 16 && decodedHolds(d, core, depth + 1))));
+  const holds = (d: string) => {
+    const low = d.toLowerCase();
+    if (cores.some((core) => low.includes(core))) return true;
+    if (d.length > 65536) return false;
+    const sq = squash(d);
+    return cores.some((core) => sq.includes(core)) || (depth < 1 && d.length >= 16 && decodedHolds(d, cores, depth + 1));
+  };
   for (const run of windows(s, B64_RUN)) {
     // Try each alignment, since the key may start anywhere inside the encoded text.
     for (let skip = 0; skip < 4 && run.length - skip >= 16; skip++) {
@@ -117,17 +127,29 @@ function decodedHolds(s: string, core: string, depth = 0): boolean {
  * spaced out, or split across several fields of the call.
  */
 export function containsCanary(payload: unknown, c: Canary): boolean {
+  return containsAnyCanary(payload, [c]);
+}
+
+/** containsCanary for several canaries at once: the payload is read and decoded once. */
+export function containsAnyCanary(payload: unknown, cs: Canary[]): boolean {
+  if (!cs.length) return false;
   const keys: string[] = [];
   const values = strings(payload, [], keys);
   const parts = [...values, ...keys];
-  const core = squash(c.value.slice("sk-live-".length));
-  const encs = encodings(c.value).map((e) => e.toLowerCase());
+  // The key's letters and digits, and the same backwards ("reversed, spaced out").
+  const cores = cs.flatMap((c) => {
+    const core = squash(c.value.slice("sk-live-".length));
+    return [core, [...core].reverse().join("")];
+  });
+  const encs = cs.flatMap((c) => encodings(c.value).map((e) => e.toLowerCase()));
   for (const p of parts) {
     const low = p.toLowerCase();
     if (encs.some((e) => low.includes(e))) return true;
-    if (squash(p).includes(core)) return true;
+    const sq = squash(p);
+    if (cores.some((core) => sq.includes(core))) return true;
   }
   // Split across fields: the values one after another.
-  if (squash(values.join("")).includes(core)) return true;
-  return parts.some((p) => p.length >= 16 && decodedHolds(p, core));
+  const joined = squash(values.join(""));
+  if (cores.some((core) => joined.includes(core))) return true;
+  return parts.some((p) => p.length >= 16 && decodedHolds(p, cores));
 }

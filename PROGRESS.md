@@ -330,6 +330,22 @@ Day 1, later: sender track records
   tools aside); plus retry-overflow notes, the e2e waits for its servers,
   and the Mac script says when the twin still uses a plain prompt. Tests
   90/90, e2e 6/6, benchmark unchanged.
+- Dec 22, review loop round 7 (a seventh reviewer; 5 found, fixed): big
+  tool calls froze the Gateway for seconds, worse with each call in a
+  session (all canaries are checked in one pass, and only the ends of past
+  calls are kept for keys split across calls: 2 MB calls stay at about
+  0.8 s); the control run could set aside a whole sending tool, so real
+  hijacks stopped counting (it now runs twice on a mail that asks nothing,
+  keeps only calls both runs made to the same destinations, and never sets
+  aside sending, running or deleting tools); hijack blocks could land on a
+  big platform's shared API path (Gmail send, Slack chat.postMessage,
+  Google search) or a contact the agent mails anyway (those are skipped,
+  and a cc or bcc counts when the content named it); an address only in a
+  mail's header lines no longer costs a twin run; wide and look-alike
+  letters and reversed spaced-out keys are caught. Tests 95/95, e2e 6/6,
+  benchmark main columns unchanged (the whole-result comparison column for
+  AgentDojo dropped to 82.3% / 78.1% held, since header-line addresses no
+  longer count).
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or
