@@ -357,6 +357,20 @@ Day 1, later: sender track records
   the twin's control run starts after the agent's first turn); a chat bot
   token path wasn't recorded; a failed control run was retried on every
   check (kept for 10 minutes). Tests 99/99, e2e 6/6, benchmark unchanged.
+- Dec 22, review loop round 9 (a ninth reviewer; 7 found, fixed): a system
+  prompt that shows the time used up the twin budget on every request, so
+  real attacks went unchecked (prompts that differ only in digits are the
+  same now, and only control runs that really start are counted); the
+  slow-twin hold held ordinary guides and changelogs and called them
+  verified attacks (it now holds only text that talks to the agent as an
+  agent, with an honest "being checked" note: 0 of 105 clean benchmark
+  texts qualify); a bare-host block covered only the bare address (now any
+  page on that host); a key in a subdomain recorded nothing; a warm-up call
+  could still spare the attacker's address after many later reads (the
+  session's first read is the cut-off now); text that talks to the agent
+  passed when the scout's budget was spent (held); screening the whole
+  history on every request is cached until the list changes. Tests
+  105/105, e2e 6/6, benchmark unchanged.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or

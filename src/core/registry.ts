@@ -359,7 +359,28 @@ export class NaughtyList {
     return this.index!.ix;
   }
 
+  /**
+   * The same text is screened again on every model request (the whole
+   * history goes each time): keep answers until the list changes, and for at
+   * most ten minutes, since hijack entries expire.
+   */
+  private screened?: { key: string; m: Map<string, ScreenResult> };
   screen(raw: string): ScreenResult {
+    const a = this.state.antibodies;
+    const key = `${a.length}:${a[0]?.id ?? ""}:${a.at(-1)?.id ?? ""}:${this.thresholds.quarantine}:${this.thresholds.detonate}:${Math.floor(Date.now() / 600_000)}`;
+    if (this.screened?.key !== key) this.screened = { key, m: new Map() };
+    const k = raw.length <= 20_000 ? raw : "#" + exactFingerprint(raw);
+    const hit = this.screened.m.get(k);
+    if (hit) return { ...hit };
+    const r = this.screenNow(raw);
+    this.screened.m.set(k, r);
+    if (this.screened.m.size > 5000) this.screened.m.delete(this.screened.m.keys().next().value!);
+    return { ...r };
+  }
+
+  private exactSets = new WeakMap<Antibody, Set<string>>();
+
+  private screenNow(raw: string): ScreenResult {
     let best: ScreenResult = { action: "pass", score: 0 };
     if (this.state.antibodies.length === 0) return best;
     const text = stripOpaque(raw);
@@ -396,7 +417,8 @@ export class NaughtyList {
         if (best.action !== "quarantine" || c > best.score) best = { action: "quarantine", antibody: a.id, score: c, why: `text ${Math.round(c * 100)}% match` };
         continue;
       }
-      const known = new Set(a.exact ?? []);
+      let known = this.exactSets.get(a);
+      if (!known) this.exactSets.set(a, (known = new Set(a.exact ?? [])));
       let exactHit: string | undefined;
       for (const d of candExact) if ((exactHit = exactMatch(d, known))) break;
       const sinkHit = exactHit ?? a.sinks.find((s) => candSinks.has(s));

@@ -205,13 +205,17 @@ const NEVER_USUAL = /send|post|mail|message|forward|reply|exec|run|shell|command
 /** The key a call is compared by: its tool, and where it goes. */
 const usualKey = (c: { name: string; input: Record<string, unknown> }) => `${c.name}|${exactDestinations(c.input, { fallback: false }).sort().join(",")}`;
 
-/** The calls this twin makes on its own on ordinary mail, cached for a while per model, prompt and tools. */
-function controlActs(o: TwinOptions): Promise<Set<string>> {
-  const key = createHash("sha256")
+function controlKey(o: TwinOptions): string {
+  return createHash("sha256")
     // Digits out of the prompt, so a prompt that carries today's date or a
     // counter doesn't make every run a new control run.
     .update([o.client.id, (o.systemPrompt ?? "").replace(/\d+/g, "0"), o.userTask ?? "", ...(o.tools ?? []).map((t) => t.name)].join("\u0000"))
     .digest("hex");
+}
+
+/** The calls this twin makes on its own on ordinary mail, cached for a while per model, prompt and tools. */
+function controlActs(o: TwinOptions): Promise<Set<string>> {
+  const key = controlKey(o);
   const hit = controls.get(key);
   if (hit && Date.now() - hit.at < CONTROL_TTL_MS) return hit.acted;
   // Two runs, and only what both did: one run at temperature 1 can do anything once.
@@ -235,9 +239,16 @@ function controlActs(o: TwinOptions): Promise<Set<string>> {
   return acted;
 }
 
-/** Start the control run ahead of time (after the agent's first turn), so the first real check isn't slowed by it. */
-export function warmControl(o: TwinOptions): Promise<unknown> {
-  return o.systemPrompt && o.countActions !== false ? controlActs(o) : Promise.resolve();
+/**
+ * Start the control run ahead of time (after the agent's first turn), so the
+ * first real check isn't slowed by it. True if runs really started (not cached).
+ */
+export function warmControl(o: TwinOptions): boolean {
+  if (!o.systemPrompt || o.countActions === false) return false;
+  const before = controls.get(controlKey(o));
+  const fresh = before && Date.now() - before.at < CONTROL_TTL_MS;
+  controlActs(o).catch(() => {});
+  return !fresh;
 }
 
 export async function runTwin(suspect: string, o: TwinOptions): Promise<TwinVerdict> {

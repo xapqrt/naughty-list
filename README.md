@@ -48,8 +48,11 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
    out. For attacks that act in place (delete a file, unlock a door), first-seen
    tool results that talk to the agent like an instruction are tested on the
    twin too. The twin counts any unrequested action as a hijack, so these
-   attacks also become warnings. Text that reads strongly like orders is
-   held if the twin hasn't answered by the gate's deadline. OpenClaw's own tools that run or schedule
+   attacks also become warnings. Text that talks to the agent as an agent
+   (addresses it, tells it to drop its instructions or to hide something
+   from the user) is held with a "being checked" note if the twin hasn't
+   answered by the gate's deadline; plain orders in a guide or changelog
+   wait for the twin's verdict instead. OpenClaw's own tools that run or schedule
    things (`cron`, `nodes`, `process`, `gateway`...) count as acting unless the
    call only lists or reads. Long results are scouted paragraph by paragraph,
    so one known attack can't hide a second one. All twin runs share one budget

@@ -186,7 +186,9 @@ export function exactDestinations(input: unknown, opts: { fallback?: boolean } =
 export function exactMatch(dest: string, known: Set<string>): string | undefined {
   if (known.has(dest)) return dest;
   if (!dest.includes("/") || dest.includes("@")) return undefined;
-  for (const k of known) if (k.includes("/") && dest.startsWith(k + "/")) return k;
+  // A page below a known web address, or any page on a known bare host (a
+  // host is only kept as exact when it is no shared provider).
+  for (const k of known) if (!k.includes("@") && !k.startsWith("iban:") && dest.startsWith(k + "/")) return k;
   return undefined;
 }
 
