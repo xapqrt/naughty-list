@@ -346,6 +346,17 @@ Day 1, later: sender track records
   benchmark main columns unchanged (the whole-result comparison column for
   AgentDojo dropped to 82.3% / 78.1% held, since header-line addresses no
   longer count).
+- Dec 22, review loop round 8 (an eighth reviewer; it ran the Mac script's
+  install step on a fresh OpenClaw 2026.12.13 and found it sound; 5 found,
+  fixed): an attack could order a harmless "warm-up" call to its own address
+  first, which spared that address from the 24-hour block (only addresses in
+  use before the content was read are spared now); a key in a web address
+  path recorded a path that never matched again and wrote the key to disk
+  (the path is cut before the key); first-seen text that reads strongly like
+  orders went through when the twin was slower than the gate (now held, and
+  the twin's control run starts after the agent's first turn); a chat bot
+  token path wasn't recorded; a failed control run was retried on every
+  check (kept for 10 minutes). Tests 99/99, e2e 6/6, benchmark unchanged.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or

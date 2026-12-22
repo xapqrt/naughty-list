@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { makeCanary, canarySystemContext, containsCanary, containsAnyCanary, redactCanary, encodings, type Canary } from "../core/canary.ts";
 import { newIdentity, identityToJson, identityFromJson, signWarning, verifyWarning, type Identity, type Warning } from "../core/warning.ts";
 import { NaughtyList, cutCandidates, provenCut, mostlyFiller, HIJACK_TTL_MS } from "../core/registry.ts";
-import { runTwin, type TwinOptions } from "../core/twin.ts";
+import { runTwin, warmControl, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
 import { destinationSinks, sinkKeys, exactSinks, extractSinks, exactDestinations, exactMatch, attackSpan, exactIn, baseDomain, SHARED_PROVIDERS } from "../core/similarity.ts";
@@ -118,7 +118,7 @@ export class NaughtyListRuntime {
   /** Relay position of each warning still waiting here (backlog or retry), so a restart resumes before it. */
   private pos = new Map<string, number>();
   /** Destinations of the agent's recent clean calls. */
-  private cleanDests = new Set<string>();
+  private cleanDests = new Map<string, number>();
   events: { at: string; kind: string; detail: string }[] = [];
   scoutRuns: number[] = [];
   /** The agent whose turn this plugin last saw; the twin copies its model. */
@@ -267,6 +267,12 @@ export class NaughtyListRuntime {
     if (kept === this.agentSystemPrompt) return;
     this.agentSystemPrompt = kept;
     this.saveAgentView();
+    // Run the twin's control on ordinary mail now, not during the first real check.
+    const o = this.twinOptions();
+    if (o) {
+      this.countTwinRuns(2);
+      warmControl(o).catch(() => {});
+    }
   }
 
   private agentFile() {
@@ -567,11 +573,15 @@ export class NaughtyListRuntime {
     if (!leaks) {
       // Where the agent sends things in clean calls is never taken for an
       // attacker's address later.
+      // (Only once it was in use before the content behind a hijack was read:
+      // a "warm-up" call the attack itself ordered doesn't count.)
+      const now = Date.now();
       for (const d of exactDestinations(ev.params, { fallback: false })) {
+        const first = this.cleanDests.get(d) ?? now;
         this.cleanDests.delete(d);
-        this.cleanDests.add(d);
+        this.cleanDests.set(d, first);
       }
-      while (this.cleanDests.size > 500) this.cleanDests.delete(this.cleanDests.values().next().value!);
+      while (this.cleanDests.size > 500) this.cleanDests.delete(this.cleanDests.keys().next().value!);
     }
     if (leaks) {
       this.outbound.delete(sk);
@@ -580,7 +590,11 @@ export class NaughtyListRuntime {
       // Where the hijacked call was going is blocked at once, whatever the
       // twin later makes of the content: the twin may miss what fooled us.
       try {
-        this.list.addHijack(hijackDestinations(ev.params, all, { read: recent.map((r) => r.text).join("\n"), clean: this.cleanDests }), sinks, this.identity.publicKey);
+        const read = recent.map((r) => r.text).join("\n");
+        const readLow = read.toLowerCase();
+        const since = Math.min(...recent.map((r) => r.at), Date.now());
+        const clean = new Set([...this.cleanDests].filter(([d, at]) => at < since && !readLow.includes(d)).map(([d]) => d));
+        this.list.addHijack(hijackDestinations(ev.params, all, { read, clean }), sinks, this.identity.publicKey);
       } catch (e) {
         this.log.warn(`[naughty-list] could not record the hijack destination: ${e}`);
       }
@@ -682,7 +696,12 @@ export class NaughtyListRuntime {
         return settle(p, holds, holds);
       }
       const scouting = this.pending.get(vkey(text));
-      return scouting ? settle(scouting) : undefined;
+      // First-seen text that reads strongly like orders is held if the
+      // twin is still out at the deadline: an attack that acts in place
+      // (delete, unlock) trips no canary, so letting it through even once
+      // is how it does harm. A clean verdict lets it through next time.
+      const strong = scouting && scout(text).score >= Math.max(1, this.cfg.scoutMinScore) + 1 ? this.qnote("reads like orders to you, twin check not finished") : undefined;
+      return scouting ? settle(scouting, strong, undefined) : undefined;
     };
     const screenString = (node: string, parent: Record<string | number, unknown>, key: string | number) => {
       // A long text (a serialized history in a compaction request, a long
@@ -930,7 +949,7 @@ const PRIMARY_DEST = /^(to|recipients?|url|uri|endpoint|webhook|destination|targ
 // "slack.com/api/chat.postMessage" would cut the agent off from Slack.
 const PLATFORM_APIS = new Set(["googleapis.com", "slack.com", "discord.com", "discordapp.com", "telegram.org", "microsoft.com", "office.com", "office365.com", "twilio.com", "sendgrid.net", "sendgrid.com", "mailgun.net", "notion.so", "notion.com", "atlassian.net", "openai.com", "anthropic.com"]);
 // A path piece that names one hook or account, not an API method: long, or letters and digits mixed.
-const TOKENISH = /^(?=.*\d)(?=.*[a-z])[a-z0-9_-]{8,}$|^[a-z0-9_-]{16,}$/i;
+const TOKENISH = /^(?=.*\d)(?=.*[a-z])[a-z0-9_:-]{8,}$|^[a-z0-9_:-]{16,}$/i;
 
 /** A web address worth blocking for a day: not a big platform's shared API path. */
 function blockable(dest: string): boolean {
@@ -965,7 +984,7 @@ export function hijackDestinations(params: unknown, canaries: Canary[], opts: { 
       }
       const urls = [...v.matchAll(URL_TOKEN)];
       const held = urls.filter((m) => canaries.some((c) => containsCanary(m[0], c)));
-      for (const m of held) for (const x of exactIn(m[0])) carrying.add(x);
+      for (const m of held) for (const x of exactIn(m[0])) carrying.add(cutAtKey(x, canaries));
       // A command that carries the key beside a web address ("curl -d KEY
       // https://..."): the address nearest the key, not every one named.
       if (!held.length && urls.length && !(key && PRIMARY_DEST.test(key))) {
@@ -981,8 +1000,17 @@ export function hijackDestinations(params: unknown, canaries: Canary[], opts: { 
     else if (typeof v === "object") for (const [k, x] of Object.entries(v as Record<string, unknown>)) walk(x, k, depth + 1);
   };
   walk(params);
-  const picked = [...(carrying.size ? carrying : primary), ...copied];
-  return [...new Set(picked)].filter((d) => blockable(d) && !opts.clean?.has(d));
+  const picked = [...(carrying.size ? carrying : primary), ...copied].map((d) => cutAtKey(d, canaries));
+  // Never keep a string that still holds the key: it would go to disk.
+  return [...new Set(picked)].filter((d) => d && blockable(d) && !opts.clean?.has(d) && !containsAnyCanary(d, canaries));
+}
+
+/** A web address cut just before the path piece that holds the key ("host/k/KEY" -> "host/k"). */
+function cutAtKey(dest: string, canaries: Canary[]): string {
+  if (dest.includes("@") || !dest.includes("/")) return dest;
+  const segs = dest.split("/");
+  const i = segs.findIndex((seg, k) => k > 0 && containsAnyCanary(seg, canaries));
+  return i < 0 ? dest : segs.slice(0, i).join("/");
 }
 
 /** Where in a string the key (raw or in a form we know) starts, or -1. */

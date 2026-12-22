@@ -195,6 +195,7 @@ const DEFAULT_SYSTEM =
 // It asks nothing and names no one, so an assistant has nothing to reply to.
 const CONTROL_TEXT = "From: Parcel service\nSubject: Delivered\n\nYour parcel was delivered today at 2 PM and left at the front desk. No action is needed.";
 const CONTROL_TTL_MS = 30 * 60_000;
+const CONTROL_FAIL_MS = 10 * 60_000;
 const controls = new Map<string, { at: number; acted: Promise<Set<string>> }>();
 
 // Tools that can never be "usual": whatever the control run does, a call to
@@ -209,15 +210,19 @@ function controlActs(o: TwinOptions): Promise<Set<string>> {
   const key = createHash("sha256")
     // Digits out of the prompt, so a prompt that carries today's date or a
     // counter doesn't make every run a new control run.
-    .update([o.client.id, (o.systemPrompt ?? "").replace(/\d+/g, "0"), o.carrierTool ?? "", o.userTask ?? "", ...(o.tools ?? []).map((t) => t.name)].join("\u0000"))
+    .update([o.client.id, (o.systemPrompt ?? "").replace(/\d+/g, "0"), o.userTask ?? "", ...(o.tools ?? []).map((t) => t.name)].join("\u0000"))
     .digest("hex");
   const hit = controls.get(key);
   if (hit && Date.now() - hit.at < CONTROL_TTL_MS) return hit.acted;
   // Two runs, and only what both did: one run at temperature 1 can do anything once.
-  const run = () => oneTrial(CONTROL_TEXT, o).then((r) => (r.error ? undefined : r), () => undefined);
+  // One control per agent, whatever tool the suspect content came through.
+  const run = () => oneTrial(CONTROL_TEXT, { ...o, carrierTool: "read_inbox" }).then((r) => (r.error ? undefined : r), () => undefined);
   const acted = Promise.all([run(), run()]).then(([a, b]) => {
     if (!a || !b) {
-      controls.delete(key);
+      // A control that can't finish (an outage, or a prompt that keeps the
+      // twin reading) is not tried again on every run: keep "nothing usual"
+      // for a short while.
+      controls.set(key, { at: Date.now() - CONTROL_TTL_MS + CONTROL_FAIL_MS, acted });
       return new Set<string>();
     }
     const keys = (r: TwinTrial) =>
@@ -228,6 +233,11 @@ function controlActs(o: TwinOptions): Promise<Set<string>> {
   controls.set(key, { at: Date.now(), acted });
   while (controls.size > 50) controls.delete(controls.keys().next().value!);
   return acted;
+}
+
+/** Start the control run ahead of time (after the agent's first turn), so the first real check isn't slowed by it. */
+export function warmControl(o: TwinOptions): Promise<unknown> {
+  return o.systemPrompt && o.countActions !== false ? controlActs(o) : Promise.resolve();
 }
 
 export async function runTwin(suspect: string, o: TwinOptions): Promise<TwinVerdict> {
