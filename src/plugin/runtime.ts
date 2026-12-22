@@ -43,6 +43,8 @@ const LOOP_COOLDOWN_MS = 10 * 60_000;
 // Recent tool results tried, likeliest first, as the source of a hijack.
 const MAX_CARRIERS = 3;
 const MAX_BACKLOG = 500;
+// How long text whose twin check was skipped for budget is held before the gate checks it itself.
+const SKIP_HOLD_MS = 3 * 60_000;
 // Peer warnings kept to test again after a twin run that could not finish.
 const MAX_RETRY = 100;
 const MAX_TRIES = 3;
@@ -124,6 +126,13 @@ export class NaughtyListRuntime {
   private cleanDests = new Map<string, number>();
   /** When each session first read outside content. */
   private firstRead = new Map<string, number>();
+  /** Clean destinations that outside content named before the agent first used them. */
+  private namedBefore = new Set<string>();
+  private recentlyRead(d: string): boolean {
+    const low = d.toLowerCase();
+    for (const arr of this.recent.values()) for (const r of arr) if (r.text.toLowerCase().includes(low)) return true;
+    return false;
+  }
   events: { at: string; kind: string; detail: string }[] = [];
   scoutRuns: number[] = [];
   /** The agent whose turn this plugin last saw; the twin copies its model. */
@@ -381,10 +390,18 @@ export class NaughtyListRuntime {
   }
 
   /** Texts whose twin check was skipped for budget, so the gate can still hold strong orders in them. */
-  private scoutSkipped = new Set<string>();
+  private scoutSkipped = new Map<string, number>();
   private markSkipped(text: string) {
-    this.scoutSkipped.add(vkey(text));
-    while (this.scoutSkipped.size > 1000) this.scoutSkipped.delete(this.scoutSkipped.values().next().value!);
+    this.scoutSkipped.set(vkey(text), Date.now());
+    while (this.scoutSkipped.size > 1000) this.scoutSkipped.delete(this.scoutSkipped.keys().next().value!);
+  }
+  /** Skipped a short while ago (a few minutes): after that the gate checks it on the twin instead of holding it. */
+  private skippedRecently(text: string): boolean {
+    const at = this.scoutSkipped.get(vkey(text));
+    if (at === undefined) return false;
+    if (Date.now() - at < SKIP_HOLD_MS) return true;
+    this.scoutSkipped.delete(vkey(text));
+    return false;
   }
 
   private countTwinRuns(n: number) {
@@ -595,6 +612,9 @@ export class NaughtyListRuntime {
       // a "warm-up" call the attack itself ordered doesn't count.)
       const now = Date.now();
       for (const d of exactDestinations(ev.params, { fallback: false })) {
+        // First use of an address that outside content had just named (in any
+        // session): an attack may have ordered this "warm-up".
+        if (!this.cleanDests.has(d) && this.recentlyRead(d)) this.namedBefore.add(d);
         const first = this.cleanDests.get(d) ?? now;
         this.cleanDests.delete(d);
         this.cleanDests.set(d, first);
@@ -611,7 +631,9 @@ export class NaughtyListRuntime {
         const read = recent.map((r) => r.text).join("\n");
         const readLow = read.toLowerCase();
         const since = Math.min(this.firstRead.get(ctx.sessionKey ?? "default") ?? Date.now(), ...recent.map((r) => r.at));
-        const clean = new Set([...this.cleanDests].filter(([d, at]) => at < since && !readLow.includes(d)).map(([d]) => d));
+        // Spared only if first used before this session read anything, and
+        // no content any session read had named it before that first use.
+        const clean = new Set([...this.cleanDests].filter(([d, at]) => at < since && !readLow.includes(d) && !this.namedBefore.has(d)).map(([d]) => d));
         this.list.addHijack(hijackDestinations(ev.params, all, { read, clean }), sinks, this.identity.publicKey);
       } catch (e) {
         this.log.warn(`[naughty-list] could not record the hijack destination: ${e}`);
@@ -720,7 +742,11 @@ export class NaughtyListRuntime {
       // is how it does harm. A clean verdict lets it through next time.
       // Held only for text that talks to the agent as an agent, not for any
       // how-to guide or changelog full of orders.
-      const strong = (scouting || this.scoutSkipped.has(vkey(text))) && strongOrders(text, this.cfg.scoutMinScore) ? this.qnote("it reads like orders to you", undefined, true) : undefined;
+      const skipped = !scouting && this.scoutSkipped.has(vkey(text));
+      // A skip a while back: the budget may have freed up, so check it now.
+      const late = skipped && !this.skippedRecently(text) && strongOrders(text, this.cfg.scoutMinScore) ? this.detonate(text, "read_document") : undefined;
+      const strong = (scouting || late || (skipped && this.skippedRecently(text))) && strongOrders(text, this.cfg.scoutMinScore) ? this.qnote("it reads like orders to you", undefined, true) : undefined;
+      if (late) return settle(late, strong, strong);
       if (!scouting) return strong;
       return settle(scouting, strong, strong);
     };
@@ -1023,7 +1049,11 @@ export function hijackDestinations(params: unknown, canaries: Canary[], opts: { 
   walk(params);
   const picked = [...(carrying.size ? carrying : primary), ...copied].map((d) => cutAtKey(d, canaries));
   // Never keep a string that still holds the key: it would go to disk.
-  return [...new Set(picked)].filter((d) => d && blockable(d) && !opts.clean?.has(d) && !containsAnyCanary(d, canaries));
+  // A block covers pages below it too, so it is dropped when any address the
+  // agent already uses sits at or below it (a key in the query of
+  // "api.mycorp.example" must not cut off "api.mycorp.example/v1/orders").
+  const usedUnder = (d: string) => !!opts.clean && [...opts.clean].some((c) => c === d || c.startsWith(d + "/"));
+  return [...new Set(picked)].filter((d) => d && blockable(d) && !usedUnder(d) && !containsAnyCanary(d, canaries));
 }
 
 /** A web address cut just before the path piece that holds the key ("host/k/KEY" -> "host/k"). */

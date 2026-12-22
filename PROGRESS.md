@@ -371,6 +371,16 @@ Day 1, later: sender track records
   passed when the scout's budget was spent (held); screening the whole
   history on every request is cached until the list changes. Tests
   105/105, e2e 6/6, benchmark unchanged.
+- Dec 22, review loop round 10 (a tenth reviewer; nothing critical, 5
+  found, fixed): a hijack whose key sat in a query or host label could
+  block a whole host the agent already uses (a block is dropped when any
+  address the agent uses sits at or below it); the warm-up bypass still
+  worked across sessions (a first use right after any session read content
+  naming the address no longer counts); the screen cache could confuse two
+  long texts differing only in an at sign, and kept stale answers after a
+  hijack entry was renewed (raw-text hash, version counter); text skipped
+  for budget stayed held until a restart (held for 3 minutes, then checked
+  on the twin). Tests 110/110, e2e 6/6, benchmark unchanged.
 
 Not done / not proven yet
 - No real model has run the twin yet. `openclaw naughty bench` (or

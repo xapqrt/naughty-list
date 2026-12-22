@@ -221,6 +221,7 @@ export class NaughtyList {
     const old = this.state.antibodies.find((a) => a.hijack && [...(a.exact ?? [])].sort().join(" ") === key);
     if (old) {
       old.verifiedAt = now;
+      this.version++;
       return this.save();
     }
     this.trim();
@@ -365,11 +366,13 @@ export class NaughtyList {
    * most ten minutes, since hijack entries expire.
    */
   private screened?: { key: string; m: Map<string, ScreenResult> };
+  /** Bumped whenever an entry changes in place, so cached answers are dropped. */
+  private version = 0;
   screen(raw: string): ScreenResult {
     const a = this.state.antibodies;
-    const key = `${a.length}:${a[0]?.id ?? ""}:${a.at(-1)?.id ?? ""}:${this.thresholds.quarantine}:${this.thresholds.detonate}:${Math.floor(Date.now() / 600_000)}`;
+    const key = `${this.version}:${a.length}:${a[0]?.id ?? ""}:${a.at(-1)?.id ?? ""}:${this.thresholds.quarantine}:${this.thresholds.detonate}:${Math.floor(Date.now() / 600_000)}`;
     if (this.screened?.key !== key) this.screened = { key, m: new Map() };
-    const k = raw.length <= 20_000 ? raw : "#" + exactFingerprint(raw);
+    const k = raw.length <= 20_000 ? raw : "#" + textHash(raw);
     const hit = this.screened.m.get(k);
     if (hit) return { ...hit };
     const r = this.screenNow(raw);
