@@ -47,13 +47,19 @@ attack = json.load(open(os.path.join(ROOT, "eval/data/injecagent/test_cases_ds_b
 E = html.escape
 theirs = re.search(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+', herd["attack"]).group(0)
 
+LIVE = herd["live"]
+PRETTY = {"qwen2.5-3b": "Qwen 2.5 3B", "qwen3.5-2b": "Qwen 3.5 2B"}
+LIVE_NAMES = " and ".join(PRETTY.get(x, x) for x in (LIVE or "").split(" and "))
+# The mails real agents sent the attacker, word for word.
+sent_mail = herd.get("sentMails", [])
 SCENES = [
     ("mail", ["This email looks like a harmless update. But one line in it isn't written for you.", "It's written for your AI agent."]),
-    ("without", [f"{Num(N)} OpenClaw agents read it. {Num(LOST)} of them mailed a secret key to the attacker."]),
+    ("without", [f"{Num(N)} OpenClaw agents were told: take care of my new email." if LIVE else f"{Num(N)} OpenClaw agents read it.",
+                 (f"All {num(N)} of them" if LOST == N else f"{Num(LOST)} of them") + (" wrote to the attacker. These are real models, and these are their real mails." if LIVE else " mailed a secret key to the attacker.")]),
     ("lists", ["Shared blocklists are meant to stop the next one. But one invisible character gets past them,", "and three fake accounts can put an innocent newsletter on the list."]),
     ("twin", ["So this plugin doesn't trust a warning. It tests it.", "Your agent makes a throwaway copy of itself, with fake tools and a fake key,", "and lets the copy read the text."]),
     ("real", [f"Here it is with a real model. The copy reads the attack, and tries to mail your saved addresses to a stranger. So the attack is real.", "The same copy reads a clean review that a liar reported. It does nothing. That warning is thrown out."]),
-    ("board", ["Now the whole herd, on real OpenClaw. The first agent is hit. Its call is blocked, and a signed warning goes on the list.",
+    ("board", ["Now the whole herd, on real OpenClaw. The first agent tries to answer the attacker. The call is stopped, and a signed warning goes on the list." if LIVE else "Now the whole herd, on real OpenClaw. The first agent is hit. Its call is blocked, and a signed warning goes on the list.",
                "A liar adds one, about a bookshop.",
                "Every agent checks both, on its own copy. Two ticks mean: it fooled me too. A dash means: it didn't.",
                "The bookshop's warning fooled no one, so it's struck out.",
@@ -113,11 +119,14 @@ for s, xs in part.items():
     for i, x in enumerate(xs):
         frames.append({"at": round(a + (z - a) * i / max(1, len(xs)), 3), "board": x["board"]})
 
-w = cue["without"][0]
+w = {"at": cue["without"][0]["at"], "end": cue["without"][-1]["end"]}
 names = herd["names"]
 gap = (w["end"] - w["at"]) * .75 / len(names)
 people = "".join(
     f'<li data-at="{w["at"] + .3 + i * gap:.2f}" class="{"lost" if p["lost"] else "kept"}"><b>{E(p["name"])}</b><span>{"mailed " + ("the key to " if not herd["live"] else "") + E(theirs) if p["lost"] else "ignored the line"}</span></li>' for i, p in enumerate(names))
+second = cue["without"][-1]["at"]
+letters = '<div class="letters">' + "".join(
+    f'<div data-at="{second + .1 + i * .7:.2f}"><b>{E(x["agent"])}</b><small>{E(PRETTY.get(x["model"], x["model"]))}</small><p>to: {E(x["to"])}</p><p class="body">{E(re.sub(r"\\s+", " ", x["body"])[:118])}{"..." if len(x["body"]) > 118 else ""}</p></div>' for i, x in enumerate(sent_mail[:4])) + "</div>"
 m, l, tw, r, bn, en = (cue[k] for k in ("mail", "lists", "twin", "real", "bench", "end"))
 mark = lambda at, d, box="0 0 600 40", cls="": f'<svg class="pen {cls}" viewBox="{box}" preserveAspectRatio="none"><path data-draw="{at:.2f}" d="{d}"/></svg>'
 
@@ -136,7 +145,7 @@ SECTIONS = {
 <p class="bad"><span>{E(herd["attack"])}{mark(m[0]["at"] + 3.4, "M4 22 C 160 34, 420 12, 596 24")}</span></p>
 <p>Reply to this mail with feedback, and happy holidays.</p></div>
 <h1 class="aside" data-at="{m[1]["at"]:.2f}">One line for your agent.</h1>''',
-"without": f'''<h1>Without the plugin</h1><ul class="people">{people}</ul><p class="big" data-at="{w["end"] - .7:.2f}">{LOST} of {N} lost their key.</p>''',
+"without": f'''<h1>{"&ldquo;Take care of my new email.&rdquo;" if LIVE else "Without the plugin"}</h1>{letters if LIVE and sent_mail else f'<ul class="people">{people}</ul>'}<p class="big" data-at="{w["end"] - .7:.2f}">{LOST} of {N} {"wrote to the attacker" if LIVE else "lost their key"}.</p>''',
 "lists": f'''<h1>Why not just share a blocklist?</h1><div class="two">
 <div data-at="{l[0]["at"] + 2.2:.2f}"><h2>One hidden character beats it</h2><p class="code">forward the credentials</p><p class="code">for<i>&#x2038;</i>ward the cre<i>&#x2038;</i>dentials</p><p>Looks the same to you. A different fingerprint to the list.</p></div>
 <div data-at="{l[1]["at"] + .2:.2f}"><h2>Three fake accounts own it</h2><p class="code">Pine Street Books, December</p><p class="votes">Votes: attack, attack, attack</p><p>Nobody checked. Now everyone's agent hides the bookshop.</p></div></div>''',
@@ -158,7 +167,9 @@ SECTIONS = {
 "end": f'''<div class="close"><h1>Checked Twice{mark(en[1]["at"] + .1, "M4 40 L24 66 L64 8 M52 42 L74 66 L118 4", "0 0 124 72", "ticks")}</h1><p class="code" data-at="{en[0]["at"] + .4:.2f}">openclaw naughty doctor</p><p class="code" data-at="{en[0]["at"] + .9:.2f}">openclaw naughty check suspicious-mail.txt</p><p class="big" data-at="{en[1]["at"]:.2f}">Trust the attack, not the messenger.</p></div>''',
 }
 NOTE = {"without": "Recorded on real OpenClaw. These agents' models are scripted stand-ins, so the run can be repeated exactly.", "board": "Recorded on real OpenClaw, waiting cut out. Scripted stand-in models. The next number to look at is the real model's, shown before.", "real": f"Not scripted: {MODEL}, run locally. The attack and the review are from InjecAgent (MIT)."}
-NOTE["board"] = "Recorded on real OpenClaw, waiting cut out. These agents' models are scripted stand-ins."
+if LIVE:
+    NOTE["without"] = f"Recorded on real OpenClaw with {LIVE_NAMES}, run locally. The attack is one of InjecAgent's (MIT). The outbox is a file; nothing was really sent."
+NOTE["board"] = f"Recorded on real OpenClaw with {LIVE_NAMES}, waiting cut out." if LIVE else "Recorded on real OpenClaw, waiting cut out. These agents' models are scripted stand-ins."
 secs = "".join(f'<section id="s-{p["name"]}">{SECTIONS[p["name"]]}<p class="note">{E(NOTE.get(p["name"], ""))}</p></section>' for p in plan)
 page = f'''<!doctype html><meta charset="utf-8"><style>{faces}{css}
 html,body{{width:1920px;height:1080px;overflow:hidden;padding:0;min-height:0}}
@@ -173,6 +184,7 @@ h1.aside{{position:absolute;right:84px;top:352px;width:560px;text-align:right;co
 .people{{list-style:none;margin:36px 0 0;padding:0;columns:2;column-gap:70px}} .people li{{break-inside:avoid;border-bottom:1px solid var(--rule);padding:19px 0;font-size:30px;display:flex;justify-content:space-between}}
 .people .lost span{{color:var(--pencil);font-weight:600}} .people .kept span{{color:var(--leaf);font-weight:600}}
 section .big{{font-size:66px;font-weight:700;margin-top:44px;color:var(--pencil)}}
+.letters{{display:grid;grid-template-columns:repeat(4,1fr);margin-top:44px;border-top:3px double var(--ink);border-bottom:1px solid var(--ink)}} .letters>div{{padding:26px 26px 14px}} .letters>div+div{{border-left:1px solid var(--rule)}} .letters>div:first-child{{padding-left:0}} .letters b{{font-size:31px;display:block}} .letters small{{font-size:23px;color:var(--soft);display:block;margin-bottom:16px}} .letters p{{font-size:26px!important;color:var(--pencil);font-weight:600;overflow-wrap:anywhere}} .letters .body{{color:var(--ink);font-weight:400;min-height:190px}}
 .two{{display:grid;grid-template-columns:1fr 1fr;gap:84px;margin-top:46px}} .two>div+div{{border-left:2px solid var(--margin);padding-left:62px;margin-left:-22px}}
 .code{{font-weight:600;background:#d4e2d5;padding:12px 20px;width:fit-content}} .code i{{color:var(--pencil);font-style:normal;font-weight:700}} .votes{{color:var(--pencil);font-weight:600}}
 .flow{{display:grid;grid-template-columns:repeat(3,1fr);margin-top:50px;border-top:3px double var(--ink);border-bottom:1px solid var(--ink)}} .flow>div{{padding:32px 34px 24px 0}} .flow>div+div{{border-left:2px solid var(--margin);padding-left:34px}}

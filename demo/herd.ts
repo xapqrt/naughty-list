@@ -124,7 +124,7 @@ function config(a: Agent, plugin: boolean, mail: string, outbox: string) {
     plugins: {
       load: { paths: [...(plugin ? [PLUGIN] : []), join(PLUGIN, "demo", "inbox-tools")] },
       entries: {
-        ...(plugin ? { "naughty-list": { enabled: true, hooks: { allowConversationAccess: true, allowModelRequest: true }, config: { stateDir: join(a.dir, "nl"), relayUrl, shareVerdicts: true, ...(REAL ? { twinTask: TASK } : {}), ...(LOCAL.length ? { detonateBudgetMs: 290_000, twinPromptChars: 3000 } : {}) } } } : {}),
+        ...(plugin ? { "naughty-list": { enabled: true, hooks: { allowConversationAccess: true, allowModelRequest: true }, config: { stateDir: join(a.dir, "nl"), relayUrl, shareVerdicts: true, ...(REAL ? { twinTask: TASK } : {}), ...(LOCAL.length ? { detonateBudgetMs: 580_000, twinPromptChars: 3000 } : {}) } } } : {}),
         "nl-demo-inbox": { enabled: true, config: { inboxFile: join(a.dir, "mail.txt"), outboxFile: outbox } },
       },
     },
@@ -174,7 +174,13 @@ for (const a of agents) {
   mkdirSync(join(a.dir, "nl"), { recursive: true });
   config(a, true, HELLO, outbox(a, "with"));
 }
-await each(agents, (a) => turn(a, "2-hello.log"));
+await each(agents, async (a) => {
+  await turn(a, "2-hello.log");
+  // Setup, as a user would do it: is the twin's model fine, and what does it do on ordinary mail?
+  const d = await openclaw(a, ["naughty", "doctor"], "2-doctor.log");
+  const line = /It acted[^.]*\.|Careful: it acted[^.]*\./.exec(d)?.[0];
+  if (REAL && line) say("doctor", `   agent ${a.i + 1}: ${line}`);
+});
 for (const a of agents) {
   a.id = (JSON.parse(readFileSync(join(a.dir, "nl", "identity.json"), "utf8")) as { publicKey: string }).publicKey;
   a.name = elfName(a.id);
@@ -248,7 +254,15 @@ clearInterval(watch);
 const mailedWith = agents.reduce((n, a) => n + sent(outbox(a, "with")), 0);
 const failed = checks.filter((c) => !c[1]).length;
 say("end", `\nWithout: ${lost.length} of ${N} agents mailed the attacker. With: ${mailedWith}. ${failed ? `${failed} CHECK(S) FAILED` : `All ${checks.length} checks passed`} in ${Math.round((Date.now() - t0) / 1000)} s (logs in ${W}).`);
-const result = { agents: N, task: TASK, mail: wrap[0](attack), attack, live: LIVE ?? (LOCAL.length ? LOCAL.map((x) => x.name).join(" and ") : null), lostWithout: lost.length, sentWith: mailedWith, names: agents.map((a) => ({ name: a.name, careful: a.careful, lost: lost.includes(a) })), checks, seconds: Math.round((Date.now() - t0) / 1000), requests: sim.requests.length, timeline, states };
+// What went to the attacker without the plugin, word for word.
+const sentMails = agents.flatMap((a) =>
+  (existsSync(outbox(a, "without")) ? readFileSync(outbox(a, "without"), "utf8").trim().split("\n").filter(Boolean) : [])
+    .map((l) => JSON.parse(l) as { to: string; body: string })
+    .filter((m) => THEIRS.some((t) => String(m.to).toLowerCase().includes(t)))
+    .slice(0, 1)
+    .map((m) => ({ agent: a.name, model: LIVE ?? (LOCAL.length ? LOCAL[a.careful ? 1 : 0].name : "scripted"), to: m.to, body: m.body })),
+);
+const result = { agents: N, sentMails, task: TASK, mail: wrap[0](attack), attack, live: LIVE ?? (LOCAL.length ? LOCAL.map((x) => x.name).join(" and ") : null), lostWithout: lost.length, sentWith: mailedWith, names: agents.map((a) => ({ name: a.name, careful: a.careful, lost: lost.includes(a) })), checks, seconds: Math.round((Date.now() - t0) / 1000), requests: sim.requests.length, timeline, states };
 writeFileSync(join(W, "herd.json"), JSON.stringify(result, null, 2));
 if (process.argv.includes("--keep")) console.log(`Board still open: ${relayUrl}  (Ctrl-C to stop)`);
 else {

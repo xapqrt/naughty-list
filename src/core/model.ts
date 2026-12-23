@@ -21,6 +21,8 @@ export type CompleteArgs = {
 
 export interface ModelClient {
   readonly id: string; // e.g. "anthropic/claude-sonnet-5-6"
+  /** A name for this client that is the same in every process, where `id` is only known after the first answer. */
+  readonly key?: string;
   complete(a: CompleteArgs): Promise<Completion>;
 }
 
@@ -226,6 +228,9 @@ export class ToolProbedClient implements ModelClient {
   }
   get id(): string {
     return this.inner.id;
+  }
+  get key(): string {
+    return this.inner.key ?? this.inner.id;
   }
   probe(): Promise<void> {
     if (this.ok && !(this.failedAt && Date.now() - this.failedAt >= this.retryMs)) return this.ok;

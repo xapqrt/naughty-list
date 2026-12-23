@@ -90,6 +90,13 @@ export class HostModelClient implements ModelClient {
   get id(): string {
     return this.lastId;
   }
+  /** The agent and its configured model: known before the first answer, and the same in every process. */
+  get key(): string {
+    const agents = (this.cfg as { agents?: { defaults?: { model?: unknown }; list?: { id?: string; model?: unknown }[] } } | undefined)?.agents;
+    const id = this.agentId() ?? "main";
+    const own = Array.isArray(agents?.list) ? agents.list.find((a) => a?.id === id)?.model : undefined;
+    return `host|${id}|${JSON.stringify(own ?? agents?.defaults?.model ?? "")}`;
+  }
   private prepare(agentId: string | undefined): Promise<HostPrepared> {
     const key = agentId ?? "";
     let p = this.prepared.get(key);

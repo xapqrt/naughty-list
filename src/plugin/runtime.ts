@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { makeCanary, canarySystemContext, containsCanary, containsAnyCanary, redactCanary, encodings, type Canary } from "../core/canary.ts";
 import { newIdentity, identityToJson, identityFromJson, signWarning, verifyWarning, type Identity, type Warning } from "../core/warning.ts";
 import { NaughtyList, cutCandidates, provenCut, mostlyFiller, HIJACK_TTL_MS } from "../core/registry.ts";
-import { actingHabit, isSideEffect, readOnlyCall, runTwin, senderOf, warmControl, type TwinOptions } from "../core/twin.ts";
+import { actingHabit, isSideEffect, readOnlyCall, runTwin, senderOf, warmControl, type TwinMemory, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
 import { destinationSinks, sinkKeys, exactSinks, extractSinks, exactDestinations, exactMatch, attackSpan, exactIn, baseDomain, SHARED_PROVIDERS } from "../core/similarity.ts";
@@ -263,8 +263,36 @@ export class NaughtyListRuntime {
       systemPrompt: this.cfg.twinSystemPrompt ?? this.agentSystemPrompt,
       tools: [...this.agentTools.values()],
       maxTools: this.cfg.twinMaxTools,
+      memory: this.twinMemory,
       ...(this.cfg.twinTask ? { userTask: this.cfg.twinTask } : {}),
     };
+  }
+
+  /** What was measured about this agent's twin, kept in the state folder. Read again on each use: commands and the Gateway share it. */
+  private twinMemory: TwinMemory = {
+    get: (key) => {
+      const e = this.readMemory()[key];
+      return e && typeof e.at === "number" && e.at <= Date.now() ? e : undefined;
+    },
+    set: (key, value) => {
+      try {
+        const all = Object.entries({ ...this.readMemory(), [key]: { at: Date.now(), value } }).sort((a, b) => b[1].at - a[1].at).slice(0, 60);
+        const f = join(this.dir, "twin.json");
+        const tmp = `${f}.${process.pid}.tmp`;
+        writeFileSync(tmp, JSON.stringify(Object.fromEntries(all)), { mode: 0o600 });
+        renameSync(tmp, f);
+      } catch (e) {
+        this.log.warn(`[naughty-list] could not save the twin's measurements: ${e}`);
+      }
+    },
+  };
+  private readMemory(): Record<string, { at: number; value: unknown }> {
+    try {
+      const j = JSON.parse(readFileSync(join(this.dir, "twin.json"), "utf8"));
+      return j && typeof j === "object" && !Array.isArray(j) ? j : {};
+    } catch {
+      return {};
+    }
   }
 
   /** Learn the tool surface from a provider payload (Anthropic, OpenAI chat or Responses shape). */

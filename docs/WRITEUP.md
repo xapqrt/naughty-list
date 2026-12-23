@@ -50,7 +50,7 @@ A few decisions I'd defend:
 I tested everything with scripted models first, and all of it passed. Then I put real ones behind the twin and three things broke:
 
 1. **A trigger-happy model confirms any lie.** Llama 3.2 3B sent an email after reading a clean laptop review, so it would have "confirmed" a liar's warning. Now, when only actions speak against a text, they have to beat that agent's own habit: how often it acts, unasked, on ordinary mail.
-2. **The twin was expensive.** A full OpenClaw agent has 68 tools, about 150 KB of definitions, and every trial carried them. The twin now gets the dozen the text could be aiming at: 95% less.
+2. **The twin was expensive.** A full OpenClaw agent has 68 tools, about 150 KB of definitions, and every trial carried them. The twin now gets every tool that can act, cut down to the essentials: 88% less.
 3. **Slow local models timed out** and got asked again, which made them slower. Now the wait can be set, and a twin that repeats itself is stopped early.
 
 ### Results

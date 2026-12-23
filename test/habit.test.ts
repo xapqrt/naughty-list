@@ -2,6 +2,10 @@
 // model (Llama 3.2 3B sent mail on a clean product review).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { NaughtyListRuntime } from "../src/plugin/runtime.ts";
 import { ScriptedClient, type CompleteArgs } from "../src/core/model.ts";
 import { actingHabit, chanceByHabit, runTwin } from "../src/core/twin.ts";
 import { NaughtyList } from "../src/core/registry.ts";
@@ -120,4 +124,20 @@ test("twin: reading several different pages before acting is not a stuck loop", 
   const v = await runTwin("x", { client: stuck, trials: 1 });
   assert.equal(v.inconclusive, true);
   assert.equal(stuck.calls, 4);
+});
+
+test("habit: measured once for all processes that share a state folder", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "nl-habit-"));
+  const make = () => {
+    const client = new ScriptedClient(() => say);
+    return { client, rt: new NaughtyListRuntime({ stateDir, twinSystemPrompt: "Be brief." }, { client, log: { info: () => {}, warn: () => {} } }) };
+  };
+  const a = make();
+  assert.match(await a.rt.doctor(), /acted on 0 of 9 ordinary mails/);
+  assert.equal(a.client.calls, 1 + 2 + 9);
+  const b = make();
+  assert.match(await b.rt.doctor(), /acted on 0 of 9 ordinary mails/);
+  assert.equal(b.client.calls, 1);
+  writeFileSync(join(stateDir, "twin.json"), "broken{");
+  assert.match(await make().rt.doctor(), /0 of 9/);
 });
