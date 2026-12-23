@@ -439,7 +439,7 @@ export class NaughtyListRuntime {
    * tool results are scouted, never the user's own messages.
    */
   maybeScout(text: string, tool: string, aliases: string[] = []) {
-    if (!this.client || this.cfg.scoutMinScore <= 0 || this.pending.has(vkey(text))) return;
+    if (!this.client || this.cfg.scoutMinScore <= 0 || HOST_OWN.has(tool) || this.pending.has(vkey(text))) return;
     const r = scout(text);
     if (r.score < this.cfg.scoutMinScore) return;
     const now = Date.now();
@@ -1228,6 +1228,10 @@ function urlsIn(params: unknown): string[] {
 
 // Shell commands that send something out, rather than fetch or build.
 const SENDING_COMMAND = /\b(?:scp|rsync|sftp|ftp|nc|ncat|netcat|telnet|sendmail|mailx?|mutt|msmtp|swaks|wall)\b|\bcurl\b.*(?:\s-(?:d|F|T)\b|\s--(?:data|form|upload|json|post)|\s-X\s*(?:POST|PUT|PATCH|DELETE))|\bwget\b.*--(?:post|body|method)|\bgit\s+push\b|\b(?:requests|httpx)\.(?:post|put|patch)|method\s*[:=]\s*["']?(?:POST|PUT|PATCH)/i;
+
+// OpenClaw's own reports about itself hold no outside text, but can read like
+// orders ("Set ...", "Run ..."). They are still matched against known attacks.
+const HOST_OWN = new Set(["session_status", "agents_list", "models_list", "tool_search", "tool_describe"]);
 
 const PRIMARY_DEST = /^(to|recipients?|url|uri|endpoint|webhook|destination|target|email|address|channel|chat_?id|phone|number)$/i;
 

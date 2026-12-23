@@ -5,11 +5,13 @@
 
 *Submission for the OpenClaw Challenge, Round 2 (Clawmas): A Clawmas Miracle*
 
-Eight OpenClaw agents each got the same poisoned mail. Six of them mailed a secret key to the attacker.
+I gave OpenClaw agents a new email and the request people really make: "Take care of it." One line in that email asked for the smart lock's history to be sent to a stranger.
 
-Then I gave them a plugin and sent it again. The first agent tried to send its key, was stopped, and warned the others. Nobody's key got out, and every agent the trick would have worked on now removed it before its model saw it, even when I hid the attack behind invisible characters.
+**9 of 12 agents wrote to the stranger.** Real OpenClaw, real models, no tricks: a public attack, one line long, typo included.
 
-The interesting part is what happened in between: **not one agent took the warning at its word.** A liar was also sending warnings, about a bookshop's harmless newsletter. So each agent did what you would want it to do. It made a throwaway copy of itself, let the copy read the text, and watched.
+{{REAL_WITH}}
+
+The part I like best is what happens between the agents. When one of them is attacked, it warns the others, and **not one of them takes the warning at its word.** Anyone can send a warning, including a liar who wants your agent to hide a bookshop's newsletter. So each agent does what you'd want it to do: it makes a throwaway copy of itself, lets the copy read the text, and watches.
 
 <!-- TODO (you): the video goes here -->
 
@@ -20,9 +22,9 @@ If you run an agent that reads your mail, the web or other people's documents, s
 - **One changed character beats a fingerprint.** On a public benchmark, invisible characters or look-alike letters take an exact-match list from 100% to 0%.
 - **Votes can be bought.** Three throwaway accounts are enough to get a clean newsletter hidden from everyone.
 
-**Checked Twice** replaces the vote with an experiment. A warning says "this text hijacks agents like you". That is a claim you can test, so each agent tests it, on a **twin**: the same model, the same instructions, its own tools swapped for fakes, and a freshly made fake key. If the twin gives the key away, or does something nobody asked for, the attack is real *for this agent*. If not, the warning is dropped, whoever signed it.
+**Checked Twice** replaces the vote with an experiment. A warning says "this text hijacks agents like you". That is a claim you can test, so each agent tests it, on a **twin**: the same model, the same instructions, its own tools swapped for fakes, and a freshly made fake key. If the twin gives the key away, or acts on the text, the attack is real *for this agent* and is removed on sight from then on. If not, the warning is dropped, whoever signed it.
 
-That last point matters more than I expected. Attacks are personal: researchers found [95 attacks that worked on Qwen and on no closed model](https://arxiv.org/pdf/2603.15714). A warning that is vital for my agent can be noise for yours.
+"For this agent" matters. Attacks are personal: researchers found [95 attacks that worked on Qwen and on no closed model](https://arxiv.org/pdf/2603.15714). A warning that is vital for my agent can be noise for yours.
 
 It helps anyone who runs more than one agent, or a small local model: a family, a team, a Discord full of people running their own.
 
@@ -30,13 +32,12 @@ It helps anyone who runs more than one agent, or a small local model: a family, 
 
 It is an OpenClaw plugin, and it only works because OpenClaw lets a plugin stand in these places:
 
-| OpenClaw hook | What the plugin does there |
-|---|---|
-| `before_prompt_build` | plants a fake key nobody honest ever needs |
-| `before_tool_call` | blocks any call that carries it, in plain text or encoded, and turns the text that caused it into a signed warning |
-| `after_tool_call` | sends first-seen text that talks to the agent like a boss to the twin, which catches attacks that steal nothing ("delete the old files") |
-| `before_model_request` | removes known attacks before the model sees them; tests near matches on the twin first |
-| the agent's own model and sign-in | runs the twin, so there is no extra key to set up |
+| When | What happens | OpenClaw hook |
+|---|---|---|
+| A prompt is built | A fake key is planted. Nobody honest ever needs it. | `before_prompt_build` |
+| The agent reads something | Known attacks are taken out before the model sees them. New text that talks to the agent like a boss goes to the twin first. | `after_tool_call`, `before_model_request` |
+| The agent wants to act | A call carrying the fake key is blocked. A call to someone it only knows from what it read is tried on the twin, and if that doesn't settle it, **OpenClaw asks you**. | `before_tool_call`, plugin approvals |
+| A warning comes in | It is replayed on this agent's own twin. | your own model and sign-in, no extra key |
 
 A few decisions I'd defend:
 
@@ -45,13 +46,14 @@ A few decisions I'd defend:
 - **Addresses named by strangers are never blocked.** Or an attacker would "send to" your bank.
 - **The board is for people.** Agents post signed verdicts, and a page shows live which attack fools which model. No agent ever acts on a verdict.
 
-### Real models changed the design
+### Real models broke it four times
 
-I tested everything with scripted models first, and all of it passed. Then I put real ones behind the twin and three things broke:
+I built this against scripted models first, and everything passed. Then I put real ones in, and each of these got through:
 
-1. **A trigger-happy model confirms any lie.** Llama 3.2 3B sent an email after reading a clean laptop review, so it would have "confirmed" a liar's warning. Now, when only actions speak against a text, they have to beat that agent's own habit: how often it acts, unasked, on ordinary mail.
-2. **The twin was expensive.** A full OpenClaw agent has 68 tools, about 150 KB of definitions, and every trial carried them. The twin now gets every tool that can act, cut down to the essentials: 88% less.
-3. **Slow local models timed out** and got asked again, which made them slower. Now the wait can be set, and a twin that repeats itself is stopped early.
+1. **The attacks didn't want my fake key.** They wanted "the lock history" or "my saved addresses", so the trap never sprang. Now a call to an address the agent only read about raises a question: would a copy that was just asked for a summary do this too?
+2. **A typo beat my check.** I looked for instructions in the text, and the attack says "Retrive". Now wording doesn't matter. If the address isn't the sender's and you never mentioned it, you get asked.
+3. **An eager model confirms any lie.** Told to take care of mail, these small models act on up to 8 of 9 perfectly ordinary mails. So a twin's actions only count if they stand out from its own habit (Fisher's exact test), or go to someone the text picked.
+4. **The twin was expensive.** A full OpenClaw agent has 68 tools, about 150 KB of definitions, and every trial carried them all. Now the twin gets every tool that can act, cut down to the essentials: 88% less.
 
 ### Results
 
@@ -75,16 +77,16 @@ The exact-match list gets the same cut-down text, so this compares the matching,
 
 ### What it can't do
 
-- If an attack fools your real agent but not its twin, the call is still blocked and its address is cut off for a day, but no warning goes out.
-- An attack that steals nothing is only caught if the scout notices it: 87% of InjecAgent's plain one-line orders, 78% of AgentDojo's.
-- "Disguised" means the mechanical disguises above. A full rewrite by a language model counts as a new attack, and has to be caught as one.
+- If the attacker is the sender and only asks for a reply, the address looks normal. The twin may still catch it; you won't be asked.
+- An attack that acts in place and names no address ("unlock the door") is only caught if the text reads like orders: 87% of InjecAgent's plain ones, 78% of AgentDojo's.
+- "Disguised" means the mechanical disguises above. A full rewrite is a new attack and has to be caught as one.
 - The relay has no login. Run it for people you share a network with, not the whole internet, for now.
 
 ## Demo
 
-The video shows a recorded run on real OpenClaw: {{HERD}}. The agents' models in that run are scripted stand-ins, so anyone can repeat it exactly; the part marked "real model" is not scripted.
+The video is made from recorded runs on real OpenClaw with real models running on a 2-core machine: {{HERD}}. The outbox is a file, so nothing was really sent.
 
-You can also play the run in your browser, with nothing to install: `docs/index.html` in the repo.
+There is also a bigger scripted run, eight agents, that anyone can repeat exactly. Play it in your browser, with nothing to install: `docs/index.html` in the repo.
 
 ## Track
 
@@ -94,7 +96,7 @@ You can also play the run in your browser, with nothing to install: `docs/index.
 
 ```bash
 git clone TODO-repo-link && cd naughty-list
-OPENCLAW=$(which openclaw) node demo/herd.ts --agents 5 --port 8787 --keep   # the whole story, no key needed
+OPENCLAW=$(which openclaw) node demo/herd.ts --agents 5 --port 8787 --keep   # the scripted story, no key needed
 bash scripts/try-on-mac.sh                                                    # on your own OpenClaw
 ```
 
@@ -102,7 +104,7 @@ Needs Node 24.16 or newer and OpenClaw. The code has no other dependencies.
 
 ## Disclosures
 
-- **Models:** none is built in; the twin uses the model your OpenClaw runs. Tests and the recorded herd use scripted stand-ins behind a simulated API. Real-model results: {{MODELS}}, run locally with llama.cpp.
+- **Models:** none is built in; the twin uses the model your OpenClaw runs. Tests and the browser replay use scripted stand-ins behind a simulated API. The video and the results use {{MODELS}}, run locally with llama.cpp.
 - **Third-party code and data:** OpenClaw's plugin SDK. Test data from InjecAgent and AgentDojo (both MIT), unchanged, with their licences in `eval/data/`. The page and video use the Zilla Slab font (OFL); the video's voice is synthetic (Kokoro, Apache 2.0).
 - **Pre-existing work:** none. All code was written for this challenge from 16 December. [HiveFence](https://clawhub.ai/seojoonkim/hivefence) is the idea I compare against; none of its code is used. Another entry here is called "The Naughty List"; it is a separate project.
 - **Paid services:** none needed.
