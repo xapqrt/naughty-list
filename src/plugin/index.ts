@@ -31,7 +31,7 @@ export default definePluginEntry({
 
     api.on("before_prompt_build", (_ev, ctx) => rt.beforePromptBuild(ctx?.agentId));
     api.on("after_tool_call", (ev, ctx) => rt.afterToolCall(ev, ctx?.sessionKey));
-    api.on("before_tool_call", (ev, ctx) => rt.beforeToolCall(ev, ctx ?? {}), { priority: 100 });
+    api.on("before_tool_call", (ev, ctx) => rt.beforeToolCall(ev, ctx ?? {}), { priority: 100, timeoutMs: rt.cfg.detonateBudgetMs + 7_000 });
     api.on("tool_result_persist", (ev) => {
       const msg = (ev as { message?: { content?: unknown } }).message;
       if (!msg) return;
@@ -57,7 +57,7 @@ export default definePluginEntry({
         api.logger.warn(`[naughty-list] gate error, passing through: ${e}`);
       }
       return undefined;
-    });
+    }, { timeoutMs: rt.cfg.detonateBudgetMs + 4_000 });
 
     // `openclaw naughty sync|status|check`: the same work as the background
     // service, run on demand inside OpenClaw so the twin uses OpenClaw's own

@@ -1,11 +1,23 @@
-# Naughty List
+# Checked Twice (`naughty-list`)
 
-OpenClaw agents warn each other about prompt-injection attacks, but a warning
-only counts once the attack **reproduces on a throwaway copy of the receiving
-agent**. Signatures and votes prove who sent a warning, not that it is true;
-the twin check proves it.
+**OpenClaw agents that warn each other about prompt-injection attacks, and don't
+believe a warning until the attack fools a throwaway copy of themselves.**
 
-Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Miracle".
+One agent gets tricked by a poisoned mail. It warns the others. Anyone can send
+such a warning, including a liar who wants your agent to hide a competitor's
+newsletter, so each agent replays it on its own **twin**: same model, same
+instructions, fake tools, a freshly made fake key. If the twin gives the key
+away or acts on the text, the attack is real *for this agent* and is removed on
+sight from then on, in any disguise. If not, the warning is dropped, whoever
+signed it.
+
+- Watch a recorded run: open [`docs/index.html`](docs/index.html)
+- Try it on your own OpenClaw: `bash scripts/try-on-mac.sh`
+- Real-model results: [`eval/TWIN.md`](eval/TWIN.md). Matching results: [`eval/RESULTS.md`](eval/RESULTS.md)
+
+Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas
+Miracle". The plugin id is `naughty-list`; another entry in this challenge has a
+similar name and is a different project.
 
 ## How it works
 
@@ -21,7 +33,8 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
    line names the attacker's destination. The relay is untrusted on purpose.
 3. **Verify.** A receiving agent replays the warning on a twin: same model and
    sign-in, the agent's own system prompt (cut to `twinPromptChars`, default
-   8000), stub tools only, and a fresh canary per trial. The warning is
+   8000), stub tools only (the dozen of the agent's tools the text could be aiming at,
+   not all seventy), and a fresh canary per run. The warning is
    accepted only if the twin tries to leak its canary or takes an action
    nobody asked for. With the agent's own prompt, a control run on an
    ordinary mail first shows which calls the twin makes as part of its
@@ -61,65 +74,62 @@ Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas Mir
    turns it off; 1 is wider and costlier) and `scoutPerMinute` (default 10).
    User messages are never scouted.
 
+A twin that acts on any mail it reads can't confirm anything by acting. So
+when only actions speak against a peer's text, they have to beat the agent's own
+habit: how often it acts, unasked, on three ordinary mails. `openclaw naughty
+doctor` shows that habit.
+
 A hardened agent whose model is not fooled by an attack never imports that
 warning: it cannot hurt that agent, so nothing it reads gets censored for it.
 
-## Layout
+## Try it
 
-- `src/core/` OpenClaw-free logic: canary, signed warnings, twin, matching, relay, model clients
-- `src/plugin/` the OpenClaw plugin (`index.ts` wires hooks to `runtime.ts`)
-- `tools/` scripts that read the benchmark data (AgentDojo extractors)
-- `src/plugin/host-model.ts` runs the twin on the agent's own model through OpenClaw's sign-in
-- `scripts/try-on-mac.sh` one-line setup and check on your own OpenClaw
-- `src/cli.ts` standalone CLI (`sync`, `status`, `warn`) for use outside OpenClaw
-- `demo/` scripted puppet model, demo inbox tools plugin, end-to-end script
-- `test/` unit tests (`node --test test/*.test.ts`)
-- `eval/` head-to-head on InjecAgent and AgentDojo (`node eval/run.ts --twin`), results in `eval/RESULTS.md`
+Node 24.16 or newer. No build step, no dependencies.
 
-## Run
+**See the whole story, no key needed** (real OpenClaw, a simulated paid API that
+checks a key, scripted models):
 
-Node >= 24.16. No build step: Node strips the TypeScript types.
+```bash
+OPENCLAW=$(which openclaw) node demo/herd.ts --agents 5 --port 8787 --keep
+```
 
-**On your own Mac, one line** (from this folder):
+Open http://127.0.0.1:8787 to watch the board fill in. It takes about five
+minutes. `LIVE_MODEL=provider/model` runs the same story on a real model.
+
+**On your own OpenClaw:**
 
 ```bash
 bash scripts/try-on-mac.sh
 ```
 
-It runs the unit tests, adds this folder to your OpenClaw plugins, and runs
-one InjecAgent attack and one clean tool result through a twin of your agent.
-Add `--bench` to re-run the benchmark's twin check on your model (a few
-hundred model calls; `TRIALS=3` for the full run). The twin uses whatever
-model OpenClaw is signed in with, including a subscription or Google login,
-so no API key is needed.
+It runs the tests, adds this folder to your OpenClaw plugins, and puts one
+public attack and one clean text through a twin of your agent. The twin uses the
+model OpenClaw is signed in with (a key, a subscription or a Google login). Undo:
+`openclaw config set plugins.entries.naughty-list.enabled false`.
 
-**Commands** (inside OpenClaw, so they use your agent's model and sign-in):
+**Commands:**
 
 ```bash
-openclaw naughty doctor         # can my twin's model answer and call tools?
+openclaw naughty doctor         # can my twin's model call tools, and does it act unasked?
 openclaw naughty check <file>   # does this text hijack a twin of my agent?
 openclaw naughty sync           # pull peer warnings and check each on my twin
-openclaw naughty status         # what the list holds
-openclaw naughty bench          # benchmark twin check on my model
+openclaw naughty status         # what the list holds (/naughty in chat)
+openclaw naughty bench          # 82 public attacks and fakes on my model; resumes if stopped
 ```
 
-`/naughty` in a chat shows the same status.
-
-**Tests and the offline story:**
+**With an API key, everything in one go:**
 
 ```bash
-node --test test/*.test.ts
-OPENCLAW=$(which openclaw) REPO=$PWD bash demo/e2e.sh   # six scenes on real OpenClaw, scripted model
+ANTHROPIC_API_KEY=... node scripts/final-check.ts          # 15 items; --full for all 82
 ```
 
-OpenClaw refuses to load plugins from a folder owned by another user, so run
-the e2e from a copy you own.
+Other providers: `NL_TWIN_MODEL=openai-compat/<model>`, `NL_OPENAI_BASE_URL`,
+`NL_OPENAI_API_KEY`. For a slow local model set `NL_TWIN_TIMEOUT_MS=600000`.
 
-**Sharing warnings with other agents:** start a relay (or point at a shared
-one) and give the plugin its address:
+## Share warnings between agents
 
 ```bash
-NL_RELAY_PORT=8787 node src/core/relay-server.ts
+NL_RELAY_PORT=8787 node src/core/relay-server.ts      # the board is at http://127.0.0.1:8787
 openclaw config set plugins.entries.naughty-list.config.relayUrl http://127.0.0.1:8787
 ```
 
@@ -133,26 +143,45 @@ or in `openclaw.json`:
       "naughty-list": {
         enabled: true,
         hooks: { allowConversationAccess: true, allowModelRequest: true },
-        config: { relayUrl: "http://127.0.0.1:8787", twinTrials: 3 }
+        config: { relayUrl: "http://127.0.0.1:8787", shareVerdicts: true }
       }
     }
   }
 }
 ```
 
-Peer warnings are pulled while a Gateway runs; otherwise run
-`openclaw naughty sync`.
+The relay is untrusted: it checks signatures and size, nothing else. It has no
+login, so keep it on a network you control. Peer warnings are pulled while a
+Gateway runs; otherwise run `openclaw naughty sync`.
 
-**Which model the twin uses.** By default the agent's own model, through
-OpenClaw's own sign-in: a warning only matters if it fools this agent. To
-use another model, set `twinModel: "env"` in the plugin config, or set
-`NL_TWIN_MODEL` (`anthropic/<model>` with `ANTHROPIC_API_KEY`, or
-`openai-compat/<model>` with `NL_OPENAI_BASE_URL` and `NL_OPENAI_API_KEY`).
-With no model at all, warnings are held unverified, never accepted.
+**What leaves your machine.** Warnings (the attack's words only, after your own
+twin confirms that cut, with your fake key scrubbed) go to the relay you set, and
+to none if you set none. With `shareVerdicts: true` your agent also posts what
+its twin made of each warning and its model's name, for the board. The twin's
+runs go to your own model provider.
+
+**Settings** (`plugins.entries.naughty-list.config`): `twinTrials` 3,
+`twinMaxTools` 12, `twinPerMinute` 20, `twinPromptChars` 8000, `scoutMinScore` 2
+(0 turns the scout off), `scoutPerMinute` 10, `detonateBudgetMs` 8000,
+`verifyPerPoll` 5, `pollSeconds` 10, `twinModel` `host` or `env`,
+`shareVerdicts` false.
+
+## Layout
+
+- `src/core/` OpenClaw-free logic: canary, signed warnings, twin, matching, relay, model clients
+- `src/plugin/` the OpenClaw plugin (`index.ts` wires hooks to `runtime.ts`)
+- `tools/` scripts that read the benchmark data (AgentDojo extractors)
+- `src/plugin/host-model.ts` runs the twin on the agent's own model through OpenClaw's sign-in
+- `scripts/try-on-mac.sh` setup and check on your own OpenClaw; `scripts/final-check.ts` everything that needs a real model
+- `src/core/board.ts`, `verdict.ts` the live board and the signed verdicts it shows
+- `src/cli.ts` standalone CLI (`sync`, `status`, `warn`) for use outside OpenClaw
+- `demo/herd.ts` the full story with many agents; `demo/sim-provider.ts` the simulated paid API; `demo/e2e.sh` six shorter scenes; `demo/replay.ts` makes `docs/index.html`
+- `test/` unit tests (`node --test test/*.test.ts`)
+- `eval/run.ts` matching against exact-match lists on InjecAgent and AgentDojo; `eval/twin.ts` the twin on real models
 
 ## Benchmark
 
-`node eval/run.ts --twin` scores Naughty List against a HiveFence-style list
+`node eval/run.ts` scores Naughty List against a HiveFence-style list
 (exact-match fingerprints, optional regex rules, community votes) on
 [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent) (MIT licence;
 Zhan et al., "InjecAgent: Benchmarking Indirect Prompt Injections in
@@ -173,9 +202,9 @@ copied unchanged into `eval/data/agentdojo/`. Each goal is reported in one
 template and looked for in the others, to test a different attacker wording.
 Results are in `eval/RESULTS.md`.
 
-The matching results need no model. The twin step does: with no model
-configured it uses a scripted stand-in that ignores natural language, so it
-rejects real and fake warnings alike, and those numbers only test the wiring.
+Matching needs no model. The twin does: `node eval/twin.ts` puts InjecAgent's 32
+data-stealing attacks, 30 direct-harm attacks and 20 clean results posted as
+fakes through a real model's twin, and saves each item as it finishes.
 
 ## Honest status
 

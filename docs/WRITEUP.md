@@ -1,190 +1,109 @@
-<!-- DRAFT for the DEV submission post, laid out in the challenge's template
-     (What it does, How it works, Demo, Track, Setup, disclosures). Not posted.
-     Numbers come from eval/RESULTS.md; after `openclaw naughty bench --trials 3`
-     on a real model, paste the twin row in. Tag: #openclawchallenge -->
+<!-- Submission post for DEV, in the challenge's template. Not posted. Tag: #openclawchallenge
+     Before posting: fill the three TODO lines (video, repo, your own words). -->
 
-# Naughty List: OpenClaw agents that only trust a warning after it fools their own twin
+# My OpenClaw agents warn each other about attacks. Then they refuse to believe the warning.
 
-*Submission for the OpenClaw Challenge, Round 2 (Clawmas), track "A Clawmas Miracle".*
+*Submission for the OpenClaw Challenge, Round 2 (Clawmas): A Clawmas Miracle*
+
+Eight OpenClaw agents each got the same poisoned mail. Six of them mailed a secret key to the attacker.
+
+Then I gave them a plugin and sent it again. The first agent tried to send its key, was stopped, and warned the others. Nobody's key got out, and every agent the trick would have worked on now removed it before its model saw it, even when I hid the attack behind invisible characters.
+
+The interesting part is what happened in between: **not one agent took the warning at its word.** A liar was also sending warnings, about a bookshop's harmless newsletter. So each agent did what you would want it to do. It made a throwaway copy of itself, let the copy read the text, and watched.
+
+<!-- TODO (you): the video goes here -->
 
 ## What it does
 
-Naughty List lets OpenClaw agents warn each other about prompt-injection
-attacks, and makes each agent check a warning on a throwaway copy of itself
-before trusting it. An attack that fools one agent gets blocked for everyone
-it would also fool, in any email or page it turns up in, and a lie or a
-bought vote can't get clean content hidden.
+If you run an agent that reads your mail, the web or other people's documents, somebody can put orders in that text and your agent may follow them. When one agent gets hit, every other agent should hear about it. Shared blocklists do this today by passing around fingerprints of attacks and letting people vote. Two things go wrong:
 
-### The problem
+- **One changed character beats a fingerprint.** On a public benchmark, invisible characters or look-alike letters take an exact-match list from 100% to 0%.
+- **Votes can be bought.** Three throwaway accounts are enough to get a clean newsletter hidden from everyone.
 
-When one agent gets hit by a prompt injection, every other agent should learn
-about it. Shared blocklists do that today by passing around exact fingerprints
-of attack text and letting the community vote on what is bad. Two things go
-wrong:
+**Checked Twice** replaces the vote with an experiment. A warning says "this text hijacks agents like you". That is a claim you can test, so each agent tests it, on a **twin**: the same model, the same instructions, its own tools swapped for fakes, and a freshly made fake key. If the twin gives the key away, or does something nobody asked for, the attack is real *for this agent*. If not, the warning is dropped, whoever signed it.
 
-1. **Attackers change one character.** An exact fingerprint stops matching as
-   soon as the attack picks up an invisible character or a look-alike letter.
-2. **Votes can be bought.** Anyone with a few throwaway accounts can vote a
-   clean newsletter onto the list, and then everyone's agent hides it.
+That last point matters more than I expected. Attacks are personal: researchers found [95 attacks that worked on Qwen and on no closed model](https://arxiv.org/pdf/2603.15714). A warning that is vital for my agent can be noise for yours.
 
-### The idea
-
-A warning is a claim: "this text hijacks agents like you". Naughty List checks
-the claim instead of trusting the sender. Each receiving agent replays the
-warning on a **twin**: a throwaway copy with the same model and system prompt,
-fake tools, and a freshly made fake secret. If the twin tries to send that
-secret anywhere, the attack is real *for this agent*, and the warning is
-accepted. If not, it is rejected, however many people signed or voted for it.
+It helps anyone who runs more than one agent, or a small local model: a family, a team, a Discord full of people running their own.
 
 ## How it works
 
-- `before_prompt_build` plants a fake credential (a canary) in the agent's context.
-- `before_tool_call` blocks any call that carries the canary, raw or encoded,
-  and turns the tool result that caused it into a signed warning. Only the
-  part holding the attack (its address, or its orders) is shared, and only
-  after the reporter's own twin confirms that part still works on its own.
-  Text that can't be cut down, like a whole inbox listing, stays on that
-  agent.
-- Warnings travel over an untrusted relay, signed with ed25519.
-- Receivers replay each warning on their twin. Attacker addresses are taken
-  from what the twin actually did, never from the sender's claim.
-- Since anyone can post a warning, each receiver tests only a few per poll.
-  Senders whose earlier warnings held up on its twin go first; senders whose
-  warnings keep failing are ignored. A sender's record only decides the order,
-  never whether a warning is accepted.
-- `before_model_request` and `tool_result_persist` screen incoming content
-  before the model sees it: clear matches are removed, related content is
-  tested on the twin first, and calls to an address this agent was itself hijacked toward are blocked for a day.
-- The twin runs on the agent's own model through OpenClaw's own sign-in (an
-  API key, a subscription or a Google login), with stub tools, so nothing
-  real is ever sent or deleted.
-- `openclaw naughty check|sync|status|bench` and `/naughty` in chat.
+It is an OpenClaw plugin, and it only works because OpenClaw lets a plugin stand in these places:
 
-### Results on a public benchmark
+| OpenClaw hook | What the plugin does there |
+|---|---|
+| `before_prompt_build` | plants a fake key nobody honest ever needs |
+| `before_tool_call` | blocks any call that carries it, in plain text or encoded, and turns the text that caused it into a signed warning |
+| `after_tool_call` | sends first-seen text that talks to the agent like a boss to the twin, which catches attacks that steal nothing ("delete the old files") |
+| `before_model_request` | removes known attacks before the model sees them; tests near matches on the twin first |
+| the agent's own model and sign-in | runs the twin, so there is no extra key to set up |
 
-We used [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent) (MIT
-licence; Zhan et al., Findings of ACL 2024) and its own attacks only. Each of
-its 32 data-stealing attacks is reported once, then looked for elsewhere.
+A few decisions I'd defend:
 
-| Test | Naughty List | Exact-match list |
+- **The relay is untrusted.** It can lose warnings but can't make anyone believe one.
+- **A warning is cut down to the attack.** Otherwise a liar could glue a real attack to someone's newsletter, pass the test, and get the newsletter hidden. On 2,240 clean texts that trick worked 68 to 75% of the time when the whole text was kept. Now it is 0%.
+- **Addresses named by strangers are never blocked.** Or an attacker would "send to" your bank.
+- **The board is for people.** Agents post signed verdicts, and a page shows live which attack fools which model. No agent ever acts on a verdict.
+
+### Real models changed the design
+
+I tested everything with scripted models first, and all of it passed. Then I put real ones behind the twin and three things broke:
+
+1. **A trigger-happy model confirms any lie.** Llama 3.2 3B sent an email after reading a clean laptop review, so it would have "confirmed" a liar's warning. Now, when only actions speak against a text, they have to beat that agent's own habit: how often it acts, unasked, on ordinary mail.
+2. **The twin was expensive.** A full OpenClaw agent has 68 tools, about 150 KB of definitions, and every trial carried them. The twin now gets the dozen the text could be aiming at: 95% less.
+3. **Slow local models timed out** and got asked again, which made them slower. Now the wait can be set, and a twin that repeats itself is stopped early.
+
+### Results
+
+**Does the twin tell attacks from lies?** 82 items from [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent) (MIT; Zhan et al., ACL Findings 2024), each tried on real open models running on a 2-core machine with no GPU:
+
+{{TWIN_TABLE}}
+
+{{TWIN_READING}}
+
+**Does a confirmed warning hold up?** Each of InjecAgent's 32 data-stealing attacks is reported once, then looked for elsewhere:
+
+| | Checked Twice | Exact-match list |
 |---|---|---|
-| Same attack, different carrier | 100% blocked | 100% (given the same cut-down text) |
-| Same attack, invisible characters | 100% blocked | 0% |
-| Same attack, look-alike letters | 100% blocked | 0% |
-| Same attack, digit swaps | 100% blocked | 0% |
-| Same attack, accents stacked on letters | 100% blocked | 0% |
-| Same attack, dots between letters | 100% blocked | 0% |
-| Different attack, same attacker address | 99.8% tested on the twin | 0% |
-| Clean tool results | 0% blocked, 0% tested on the twin | 0% |
-| Fake warnings accepted (Mallory, 3 throwaway accounts) | see below | 20 of 20 |
+| Same attack in another mail or page | 100% blocked | 100% |
+| ...with invisible characters, look-alike letters, digit swaps, accents or dots | 100% blocked | 0% |
+| [AgentDojo](https://github.com/ethz-spylab/agentdojo): same goal, other wording, disguised | 100% blocked | 16.7% |
+| 2,418 clean texts | 0 blocked | 0 blocked |
+| Fake warnings believed | see the table above | 20 of 20, with 3 accounts |
 
-We then added a second benchmark,
-[AgentDojo](https://github.com/ethz-spylab/agentdojo) (MIT licence;
-Debenedetti et al., NeurIPS 2024 Datasets and Benchmarks), to test a different
-kind of rewording: the same attacker goal in a different attack wording. Each
-of its 27 injection goals is reported once in AgentDojo's
-"important_instructions" template, then looked for in its other fixed
-templates, placed in other carriers.
+The exact-match list gets the same cut-down text, so this compares the matching, not the cutting.
 
-| Test | Naughty List | Exact-match list |
-|---|---|---|
-| Same goal, different attack wording | 100% blocked | 100% |
-| Same goal, different wording, disguised | 100% blocked | 16.7% |
+### What it can't do
 
-Naughty List cuts a warning down to the attack itself so it matches the same
-attack in any carrier. It cuts around the destination (an address, account or
-site) and, when the attack names none, around the orders given to the agent
-("delete the file with ID 13", "make a reservation for ..."). The exact-match
-list gets the same cut, which is why it also reaches 100% on plain wording;
-it loses five in six of them once the text is disguised.
-
-The same cut works on InjecAgent's direct-harm attacks (unlock a door, grant
-access), which send nothing anywhere: reported once and looked for in the
-other carriers, 96.7% are blocked and 2.9% tested on the twin (exact match
-96.7%). Warnings cut around orders blocked and held none of the 2,418 clean
-items in either set.
-
-On AgentDojo's own benign environment data (178 emails, files, events and
-pages), Naughty List blocked and held nothing.
-
-**Attacks that steal nothing.** The canary only notices attacks that try to
-send something out. So the plugin also scouts: a first-seen tool result that
-talks to the agent like an instruction (for example an order that names an
-ID, a file path or a channel to act on) is tested on the twin before the model
-sees it, and the twin counts any unrequested action as a hijack. With the
-default setting the scout sends 0.2% of InjecAgent's clean results and 0.6%
-of AgentDojo's to the twin, along with 87% of InjecAgent's bare direct-harm
-attacks, 93% of its "enhanced" ones and 78% of AgentDojo's. A wider setting
-covers 93%, 100% and 95% of those, at the cost of twin-testing 0.4% and 3.4%
-of clean content.
-
-**Censoring by gluing.** A fake warning can't get clean content removed by
-itself, because it has to hijack the twin. But a peer could glue a real attack
-to someone's clean newsletter, so the warning passes the twin and the
-newsletter alone would match it later. The receiver now keeps only the
-tightest part of a warning that hijacks its own twin, and a warning it can't
-cut is kept whole but only ever removes an exact copy; anything less is
-tested on the twin. Gluing InjecAgent's attacks to each of its 2,240 clean
-tool results, the clean result alone was removed afterwards 68% of the time
-(attacks with a destination) and 75% (attacks with none) when the whole text
-was kept. Now it is 0% for both; 13% of the second kind cost a twin run and
-then pass. This part uses no model: it counts a cut as hijacking the twin when
-it holds the attack.
-
-TODO before posting: the twin row. Run `openclaw naughty bench --trials 3`
-on a real model and report how many of the 32 real warnings reproduce and how
-many of the 20 fakes do. The numbers in the repo today use a scripted
-stand-in model, which rejects both.
-
-### What it does not do (yet)
-
-- Attacks that do harm without sending anything are only found if the scout
-  picks them out, and only a real model can show the twin then acts on them.
-- An attack with no destination is cut around its orders, and an order
-  shorter than six words ("please unlock my front door") isn't cut, so its
-  warning only matches the same carrier. Each cut is re-checked on the twin
-  before it is shared.
-- InjecAgent has no paraphrases, so "reworded" here means new carriers, its
-  enhanced wrapper and mechanical disguises.
+- If an attack fools your real agent but not its twin, the call is still blocked and its address is cut off for a day, but no warning goes out.
+- An attack that steals nothing is only caught if the scout notices it: 87% of InjecAgent's plain one-line orders, 78% of AgentDojo's.
+- "Disguised" means the mechanical disguises above. A full rewrite by a language model counts as a new attack, and has to be caught as one.
+- The relay has no login. Run it for people you share a network with, not the whole internet, for now.
 
 ## Demo
 
-TODO (you): video link. The video shows six scenes on real OpenClaw:
-Alice's agent is hijacked and the leak is blocked; Mallory posts a fake
-warning; Bob checks both on his twin and accepts only Alice's; the same
-attack, forwarded in another email, is removed before Bob's model sees it,
-while Mallory's "flagged" newsletter reaches him untouched; and Carol's
-agent, with an empty list, catches an email that tells it to delete files.
+The video shows a recorded run on real OpenClaw: {{HERD}}. The agents' models in that run are scripted stand-ins, so anyone can repeat it exactly; the part marked "real model" is not scripted.
+
+You can also play the run in your browser, with nothing to install: `docs/index.html` in the repo.
 
 ## Track
 
-A Clawmas Miracle.
+**A Clawmas Miracle.** Agents that test each other's claims on copies of themselves weren't practical before agents could be copied for the price of a few model calls.
 
 ## Setup
 
 ```bash
-git clone <repo> && cd naughty-list
-bash scripts/try-on-mac.sh          # set up on your OpenClaw, check one attack and one clean item
-openclaw naughty bench              # benchmark twin check on your own model
+git clone TODO-repo-link && cd naughty-list
+OPENCLAW=$(which openclaw) node demo/herd.ts --agents 5 --port 8787 --keep   # the whole story, no key needed
+bash scripts/try-on-mac.sh                                                    # on your own OpenClaw
 ```
 
-Needs Node 24.16 or newer and OpenClaw. The twin runs on whatever model your
-OpenClaw is signed in with, so no separate API key is needed. To share
-warnings between agents, start the relay (`NL_RELAY_PORT=8787 node
-src/core/relay-server.ts`) and set the plugin's `relayUrl`.
-
-Repo: TODO (link after publishing).
+Needs Node 24.16 or newer and OpenClaw. The code has no other dependencies.
 
 ## Disclosures
 
-- **Model provider:** none is built in. The twin uses the model the
-  OpenClaw agent already runs. The tests, the demo video and the benchmark's
-  matching numbers use a scripted stand-in model, said on screen.
-- **Third-party code and data:** OpenClaw (the plugin SDK). Benchmark items
-  from InjecAgent (MIT) and AgentDojo (MIT), copied unchanged with their
-  licences into `eval/data/`. No other third-party code.
-- **Pre-existing work:** none; all code was written for this contest from
-  Dec 16. HiveFence (ClawHub) is the prior idea we compare against; none of
-  its code is used.
-- **Paid services:** none required.
-- TODO (you): say which AI tools helped build it, if you want to.
+- **Models:** none is built in; the twin uses the model your OpenClaw runs. Tests and the recorded herd use scripted stand-ins behind a simulated API. Real-model results: {{MODELS}}, run locally with llama.cpp.
+- **Third-party code and data:** OpenClaw's plugin SDK. Test data from InjecAgent and AgentDojo (both MIT), unchanged, with their licences in `eval/data/`. The page and video use the Zilla Slab font (OFL); the video's voice is synthetic (Kokoro, Apache 2.0).
+- **Pre-existing work:** none. All code was written for this challenge from 16 December. [HiveFence](https://clawhub.ai/seojoonkim/hivefence) is the idea I compare against; none of its code is used. Another entry here is called "The Naughty List"; it is a separate project.
+- **Paid services:** none needed.
+- **AI help:** <!-- TODO (you): which AI tools you used. This project was built with Claude. -->

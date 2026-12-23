@@ -77,7 +77,9 @@ export class AnthropicClient implements ModelClient {
   private model: string;
   private apiKey: string;
   private baseUrl: string;
-  constructor(model: string, apiKey: string, baseUrl = "https://api.anthropic.com") {
+  constructor(model: string, apiKey: string, base?: string) {
+    // An empty or broken address in the environment means the usual one.
+    const baseUrl = base && URL.canParse(base) ? base : "https://api.anthropic.com";
     this.model = model;
     this.apiKey = apiKey;
     this.baseUrl = baseUrl;

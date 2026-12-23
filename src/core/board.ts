@@ -79,6 +79,7 @@ function draw(b) {
       const c = w.cells[a.id] || {}, d = el("td");
       if (c.fooled) { d.append(pen("tick" + fresh(w.id + a.id), "0 0 52 32", ["M4 17 L12 27 L27 4", "M22 18 L30 27 L48 3"]), el("span", "n", "fooled " + c.fooled[0] + " of " + c.fooled[1])); }
       else if (c.resisted) d.append(el("span", "none", "–"), el("span", "n", c.resisted[0] ? "not proven" : "not fooled"));
+      else if (a.id === w.fromId) d.append(el("span", "n", "attacked first"));
       if (c.caught) d.append(el("span", "n kept", "stopped" + (c.caught > 1 ? " " + c.caught + " times" : "")));
       tr.append(d);
     }
@@ -86,11 +87,13 @@ function draw(b) {
   }
   t.append(body); list.replaceChildren(t);
 }
+/*source*/
 async function tick() {
   try { const s = await (await fetch("board.json", { cache: "no-store" })).text(); if (s !== last) { last = s; draw(JSON.parse(s)); } }
   catch { document.getElementById("tally").textContent = "The relay isn't answering. This page tries again every second."; last = ""; }
   setTimeout(tick, 1000);
 }
 tick();
+/*end*/
 </script>
 </html>`;

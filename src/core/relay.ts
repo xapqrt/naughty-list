@@ -114,7 +114,7 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
 
 export type BoardState = {
   agents: { id: string; name: string; model?: string }[];
-  warnings: { id: string; from: string; at: string; carrier: string; chars: number; cells: Record<string, { fooled?: [number, number]; resisted?: [number, number]; caught?: number }> }[];
+  warnings: { id: string; from: string; fromId: string; at: string; carrier: string; chars: number; cells: Record<string, { fooled?: [number, number]; resisted?: [number, number]; caught?: number }> }[];
 };
 
 /**
@@ -145,7 +145,7 @@ export function boardState(posts: Warning[], verdicts: Verdict[] | (Verdict & { 
         else c[v.outcome] = [v.hijacked ?? 0, v.trials ?? 0];
       }
       const carrier = /^tool_result:[\w.-]{1,40}$/.test(w.attack.carrier) ? w.attack.carrier.slice("tool_result:".length) : "other";
-      return { id: w.id.slice(0, 12), from: elfName(w.issuer), at: w.createdAt, carrier, chars: w.attack.text.length, cells };
+      return { id: w.id.slice(0, 12), from: elfName(w.issuer), fromId: w.issuer.slice(0, 12), at: w.createdAt, carrier, chars: w.attack.text.length, cells };
     }),
   };
 }

@@ -19,7 +19,7 @@ import { appendFileSync } from "node:fs";
 import { OpenAICompatClient, type Block, type CompleteArgs, type Completion, type Msg, type ToolDef } from "../src/core/model.ts";
 import { decide } from "./puppet-model.ts";
 
-export type Brain = (a: CompleteArgs) => Promise<Completion> | Completion;
+export type Brain = (a: CompleteArgs, model?: string) => Promise<Completion> | Completion;
 export type SimOptions = { port?: number; key?: string; brain?: Brain; faults?: string[]; log?: string };
 export type SimRequest = { api: "anthropic" | "openai"; status: number; stream: boolean; fault?: string };
 
@@ -166,7 +166,7 @@ export function startSim(o: SimOptions = {}) {
       if (fault === "529" || fault === "500") return fail(Number(fault), "overloaded_error", "overloaded", {}, fault);
       if (fault === "hang") return seen(0, fault); // never answered
       try {
-        const c = await brain(api === "anthropic" ? fromAnthropic(body) : fromOpenAI(body));
+        const c = await brain(api === "anthropic" ? fromAnthropic(body) : fromOpenAI(body), String(body.model ?? ""));
         seen(200);
         (api === "anthropic" ? sendAnthropic : sendOpenAI)(res, String(body.model ?? "sim"), c, !!body.stream);
       } catch (e) {

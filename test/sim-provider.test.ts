@@ -90,3 +90,7 @@ test("sim API: the environment variables from the README reach the provider", as
     sim.close();
   }
 });
+
+test("an empty or broken ANTHROPIC_BASE_URL falls back to the real address instead of crashing the plugin", () => {
+  for (const u of ["", "not a url"]) assert.match(clientFromEnv({ ANTHROPIC_API_KEY: "k", ANTHROPIC_BASE_URL: u } as NodeJS.ProcessEnv)!.id, /^anthropic\//);
+});
