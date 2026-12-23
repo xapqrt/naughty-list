@@ -162,7 +162,9 @@ export class NaughtyListRuntime {
   agentId?: string;
 
   constructor(cfg: Config, opts: { client?: ModelClient; log?: NaughtyListRuntime["log"] } = {}) {
+    // OpenClaw stops a turn that makes no progress for six minutes, so a check may not take longer than five.
     this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, twinPromptChars: 8000, twinPerMinute: 20, twinMaxTools: 12, ...cfg };
+    this.cfg.detonateBudgetMs = Math.min(this.cfg.detonateBudgetMs, 300_000);
     this.dir = cfg.stateDir ?? process.env.NL_STATE_DIR ?? join(homedir(), ".openclaw", "naughty-list");
     mkdirSync(this.dir, { recursive: true });
     this.list = new NaughtyList(join(this.dir, "list.json"));
@@ -235,6 +237,8 @@ export class NaughtyListRuntime {
       else await this.client.complete({ system: "Reply with OK.", messages: [{ role: "user", content: [{ type: "text", text: "OK?" }] }], tools: [], maxTokens: 16 });
       const opts = this.twinOptions();
       const h = opts ? await actingHabit(opts) : undefined;
+      // The check before a call also asks for a plain summary: measure that habit now too, not in the middle of a turn.
+      if (opts && this.cfg.twinTask) await actingHabit({ ...opts, userTask: undefined });
       const habit = !h
         ? ""
         : h.acted === 0
@@ -540,7 +544,11 @@ export class NaughtyListRuntime {
         // usually asks: that shows the hijack as it really happens, and a
         // hostile verdict there is reported and shared.
         if (x.third && this.cfg.twinTask) checks.push(this.pending.get(vkey(x.text)) ?? this.detonate(x.text, x.tool, [], { againstHabit: true }));
-        const all = Promise.all(checks).then((v): Verdict => (v.includes("quarantine") ? "quarantine" : v.includes("unchecked") ? "unchecked" : "pass"));
+        // One hostile answer settles it; a clean bill needs both.
+        const all = new Promise<Verdict>((ok) => {
+          for (const c of checks) c.then((v) => v === "quarantine" && ok(v), () => {});
+          Promise.all(checks).then((v) => ok(v.includes("quarantine") ? "quarantine" : v.includes("unchecked") ? "unchecked" : "pass"), () => ok("unchecked"));
+        });
         return { ...x, v: await Promise.race([all, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), Math.max(0, deadline - Date.now())).unref())]) };
       }),
     );

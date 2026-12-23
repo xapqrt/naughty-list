@@ -14,7 +14,7 @@
       "twinTrials": { "type": "number", "minimum": 1, "maximum": 10 },
       "twinSystemPrompt": { "type": "string" },
       "screenMinChars": { "type": "number", "minimum": 1 },
-      "detonateBudgetMs": { "type": "number", "minimum": 0, "maximum": 590000 },
+      "detonateBudgetMs": { "type": "number", "minimum": 0, "maximum": 300000 },
       "scoutMinScore": { "type": "number", "minimum": 0, "maximum": 7 },
       "scoutPerMinute": { "type": "number", "minimum": 0 },
       "verifyPerPoll": { "type": "number", "minimum": 1 },
