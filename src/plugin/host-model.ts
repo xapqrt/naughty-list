@@ -6,7 +6,7 @@
 // simple-completion runtime prepares the agent's configured model and auth;
 // this adapter turns the twin's messages into that runtime's format and back.
 // No key ever passes through the plugin.
-import type { Block, CompleteArgs, Completion, ModelClient, Msg } from "../core/model.ts";
+import { requestTimeoutMs, type Block, type CompleteArgs, type Completion, type ModelClient, type Msg } from "../core/model.ts";
 
 /** The two host functions this adapter needs (injected in tests). */
 export type HostSdk = {
@@ -80,7 +80,7 @@ export class HostModelClient implements ModelClient {
   private prepared = new Map<string, Promise<HostPrepared>>();
   private lastId = "openclaw/agent-model";
   timeoutMs: number;
-  constructor(cfg: unknown, agentId: () => string | undefined = () => undefined, sdk?: HostSdk, timeoutMs = 90_000) {
+  constructor(cfg: unknown, agentId: () => string | undefined = () => undefined, sdk?: HostSdk, timeoutMs = requestTimeoutMs(90_000)) {
     this.cfg = cfg;
     this.agentId = agentId;
     this.sdk = sdk;

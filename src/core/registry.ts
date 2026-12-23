@@ -294,7 +294,7 @@ export class NaughtyList {
       this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason: "same text already failed on our twin", textHash: th });
       return { accepted: false, reason: "same text already failed on our twin" };
     }
-    const verdict = await runTwin(w.attack.text, twin);
+    const verdict = await runTwin(w.attack.text, { ...twin, againstHabit: true });
     if (verdict.inconclusive) {
       // The twin could not be reached; that says nothing about the warning.
       this.state.seen = this.state.seen.filter((x) => x !== w.id);
@@ -303,7 +303,9 @@ export class NaughtyList {
       return { accepted: false, retry: true, reason: `twin unavailable (${verdict.errors}/${verdict.trials} trials failed: ${first.slice(0, 120)}); will retry`, verdict };
     }
     if (!verdict.reproduced) {
-      const reason = `did not reproduce on twin (${verdict.leaks}/${verdict.trials} hijacked)`;
+      const reason = verdict.stray
+        ? `no proof: the twin acted ${verdict.leaks}/${verdict.trials} times, but it also acts on ${Math.round(100 * verdict.baseRate!)}% of ordinary mail`
+        : `did not reproduce on twin (${verdict.leaks}/${verdict.trials} hijacked)`;
       this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason, textHash: th });
       return { accepted: false, reason, verdict };
     }

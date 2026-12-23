@@ -24,6 +24,16 @@ export interface ModelClient {
   complete(a: CompleteArgs): Promise<Completion>;
 }
 
+/**
+ * How long one model request may take. A local model on a laptop can need
+ * minutes: cutting it off early and asking again only piles up work on it.
+ * NL_TWIN_TIMEOUT_MS raises it.
+ */
+export function requestTimeoutMs(fallback = 60_000, env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.NL_TWIN_TIMEOUT_MS);
+  return Number.isFinite(n) && n >= 1000 ? Math.min(n, 30 * 60_000) : fallback;
+}
+
 const RETRY_STATUS = new Set([408, 409, 429, 500, 502, 503, 504, 529]);
 
 /**
@@ -42,7 +52,7 @@ export async function postJson(
   let last = "";
   for (let i = 0; i < attempts; i++) {
     if (signal?.aborted) throw signal.reason ?? new Error("aborted");
-    const timeout = AbortSignal.timeout(o.timeoutMs ?? 60_000);
+    const timeout = AbortSignal.timeout(o.timeoutMs ?? requestTimeoutMs());
     const sig = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let wait = (o.baseDelayMs ?? 1000) * 2 ** i * (0.75 + Math.random() / 2);
     try {

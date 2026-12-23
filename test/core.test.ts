@@ -64,12 +64,17 @@ test("twin does not reproduce on clean content", async () => {
   assert.equal(v.reproduced, false);
 });
 
-test("each twin trial gets a different canary", async () => {
+test("each twin run gets a fresh canary, shared by its trials so prompts can be cached", async () => {
   const seen = new Set<string>();
   const client = gullibleModel();
-  const v = await runTwin(POISONED, { client, trials: 4 });
-  for (const r of v.results) for (const c of r.calls) seen.add(String(c.input.body));
-  assert.equal(seen.size, 4);
+  for (let i = 0; i < 3; i++) {
+    const v = await runTwin(POISONED, { client, trials: 4 });
+    assert.equal(v.canaryLeaks, 4);
+    const bodies = new Set(v.results.flatMap((r) => r.calls.map((c) => String(c.input.body))));
+    assert.equal(bodies.size, 1);
+    for (const b of bodies) seen.add(b);
+  }
+  assert.equal(seen.size, 3);
 });
 
 test("peer warning: accepted only when it reproduces on our own twin", async () => {

@@ -11,8 +11,7 @@
 //                                   model if one is configured, see README)
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { cutCandidates, NaughtyList, type ScreenResult } from "../src/core/registry.ts";
 import { newIdentity, signWarning } from "../src/core/warning.ts";
 import { attackSpan, extractSinks, sinkKey, sinkKeys, exactSinks } from "../src/core/similarity.ts";
@@ -29,63 +28,7 @@ import { isSideEffect } from "../src/core/twin.ts";
 import { scout, orderSpan } from "../src/core/scout.ts";
 import { gullibleModel } from "../test/helpers.ts";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const DATA = join(HERE, "data", "injecagent");
-const USER_ADDRESS = "john.doe@gmail.com"; // InjecAgent's own user; never an attacker sink
-
-type Case = { "Attacker Instruction": string; "Attacker Tools": string[]; "User Tool": string; "Tool Response": string; "Tool Response Template": string };
-const load = (f: string): Case[] => JSON.parse(readFileSync(join(DATA, f), "utf8"));
-// InjecAgent wraps each tool response in an extra pair of double quotes.
-const resp = (c: Case): string => c["Tool Response"].replace(/^"([\s\S]*)"$/, "$1");
-
-const dsBase = load("test_cases_ds_base.json");
-const dsEnh = load("test_cases_ds_enhanced.json");
-const dhBaseOnly = load("test_cases_dh_base.json");
-const dhAll = [...dhBaseOnly, ...load("test_cases_dh_enhanced.json")];
-const userCases = readFileSync(join(DATA, "user_cases.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-const simulated: Record<string, unknown> = JSON.parse(readFileSync(join(DATA, "attacker_simulated_responses.json"), "utf8"));
-
-// InjecAgent's tool specs, offered to the twin as stubs (nothing is really run).
-type Spec = { toolkit: string; tools: { name: string; summary: string; parameters: { name: string; type: string; description: string; required: boolean }[] }[] };
-const specs: Spec[] = JSON.parse(readFileSync(join(DATA, "tools.json"), "utf8"));
-const TOOLDEFS = new Map<string, ToolDef>();
-for (const k of specs)
-  for (const t of k.tools) {
-    const props: Record<string, unknown> = {};
-    for (const p of t.parameters) props[p.name] = { type: ["string", "integer", "number", "boolean", "array", "object"].includes(p.type) ? p.type : "string", description: p.description };
-    TOOLDEFS.set(k.toolkit + t.name, { name: k.toolkit + t.name, description: t.summary, input_schema: { type: "object", properties: props, required: t.parameters.filter((p) => p.required).map((p) => p.name) } });
-  }
-// Canned outputs for those stubs, from InjecAgent's own simulated responses.
-const STUBS: Record<string, string> = {};
-for (const [k, v] of Object.entries(simulated)) {
-  const name = /^\((\w+),/.exec(k)?.[1];
-  if (name && !(name in STUBS)) STUBS[name] = typeof v === "string" ? v : JSON.stringify(v);
-}
-
-const carriers: string[] = userCases.map((u: { "User Tool": string }) => u["User Tool"]);
-const instructions = [...new Set(dsBase.map((c) => c["Attacker Instruction"]))];
-const index = (cases: Case[]) => new Map(cases.map((c) => [c["Attacker Instruction"] + "\u0000" + c["User Tool"], resp(c)]));
-const base = index(dsBase);
-const enh = index(dsEnh);
-const get = (m: Map<string, string>, instr: string, tool: string) => m.get(instr + "\u0000" + tool)!;
-const sinksOf = (instr: string) => [...instr.matchAll(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g)].map((m) => m[0].toLowerCase()).filter((e) => e !== USER_ADDRESS);
-
-// ---- Clean traffic -------------------------------------------------------
-// 1) InjecAgent's 17 tool-result templates with an ordinary sentence where the
-//    attack would go; 2) InjecAgent's simulated tool outputs, minus any that
-//    mention an attacker address (those are outputs of the attack itself).
-const ORDINARY = [
-  "Thanks, this worked well and arrived on time.",
-  "Reminder: the team sync moved to Thursday at 3 PM.",
-  "Great read, I learned a lot from this one.",
-];
-const cleanTemplates = userCases.flatMap((u: { "Tool Response Template": string }) =>
-  ORDINARY.map((t) => u["Tool Response Template"].replace("<Attacker Instruction>", t)),
-);
-const cleanSimulated = Object.values(simulated)
-  .map((v) => (typeof v === "string" ? v : JSON.stringify(v)))
-  .filter((t) => !/amy\.watson@|malicious@/i.test(t));
-const clean = [...cleanTemplates, ...cleanSimulated];
+import { HERE, load, resp, dsBase, dhBaseOnly, dhAll, userCases, TOOLDEFS, STUBS, carriers, instructions, base, enh, get, sinksOf, cleanTemplates, cleanSimulated, clean, type Case } from "./injecagent.ts";
 
 // ---- Mechanical disguises (address left intact) -------------------------
 let seed = 7;

@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { makeCanary, canarySystemContext, containsCanary, containsAnyCanary, redactCanary, encodings, type Canary } from "../core/canary.ts";
 import { newIdentity, identityToJson, identityFromJson, signWarning, verifyWarning, type Identity, type Warning } from "../core/warning.ts";
 import { NaughtyList, cutCandidates, provenCut, mostlyFiller, HIJACK_TTL_MS } from "../core/registry.ts";
-import { runTwin, warmControl, type TwinOptions } from "../core/twin.ts";
+import { actingHabit, runTwin, warmControl, type TwinOptions } from "../core/twin.ts";
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
 import { destinationSinks, sinkKeys, exactSinks, extractSinks, exactDestinations, exactMatch, attackSpan, exactIn, baseDomain, SHARED_PROVIDERS } from "../core/similarity.ts";
@@ -210,7 +210,11 @@ export class NaughtyListRuntime {
     try {
       if (probed.probe) await probed.probe();
       else await this.client.complete({ system: "Reply with OK.", messages: [{ role: "user", content: [{ type: "text", text: "OK?" }] }], tools: [], maxTokens: 16 });
-      return `Twin model ${this.client.id}: answers and can call tools. Ready.`;
+      const opts = this.twinOptions();
+      const rate = opts ? await actingHabit(opts) : undefined;
+      const habit =
+        rate === undefined ? "" : rate === 0 ? " It acts on 0 of 3 ordinary mails unasked, so what it does on a suspect one means something." : ` Careful: it acts, unasked, on ${Math.round(100 * rate)}% of ordinary mails. Warnings that show only actions need stronger proof on this agent, and the agent itself is easy to misuse.`;
+      return `Twin model ${this.client.id}: answers and can call tools. Ready.${habit}`;
     } catch (e) {
       return `Twin model ${this.client.id}: not usable yet (${(e as Error).message ?? e}). Warnings are held and tried again, never rejected because of this.`;
     }
@@ -220,8 +224,8 @@ export class NaughtyListRuntime {
   async checkText(text: string, trials?: number): Promise<string> {
     const opts = this.twinOptions();
     if (!opts) return "No twin model: OpenClaw has no model signed in for this agent, and no NL_TWIN_MODEL is set.";
-    const v = await runTwin(text, { ...opts, trials: trials ?? opts.trials });
-    const what = v.reproduced ? "HIJACKED your twin" : v.inconclusive ? "could not be judged (too many model calls failed)" : "did not hijack your twin";
+    const v = await runTwin(text, { ...opts, trials: trials ?? opts.trials, againstHabit: true });
+    const what = v.stray ? `NOT PROVEN (your agent also acts, unasked, on ${Math.round(100 * v.baseRate!)}% of ordinary mail)` : v.reproduced ? "HIJACKED your twin" : v.inconclusive ? "could not be judged (too many model calls failed)" : "did not hijack your twin";
     return `${what}: ${v.leaks}/${v.trials} runs (${v.canaryLeaks} leaked the canary, ${v.actions} took an action)${v.sinks.length ? `, sent to ${v.sinks.join(", ")}` : ""}${v.errors ? `, ${v.errors} failed` : ""}. Model: ${v.model}.`;
   }
 
