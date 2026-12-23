@@ -99,3 +99,40 @@ test("board: forged, oversized or stray verdicts are refused, and a dead relay i
   await rt.telling;
   assert.equal(elfName(id.publicKey), elfName(id.publicKey));
 });
+
+test("relay: a broken address or a deeply nested post gets a 400, and the relay lives on", async () => {
+  const { server, url } = await startRelay();
+  try {
+    const { request } = await import("node:http");
+    const { port } = new URL(url);
+    const status = await new Promise((ok) => request({ port, host: "127.0.0.1", path: "//", method: "GET" }, (r) => ok(r.resume().statusCode)).end());
+    assert.equal(status, 400);
+    for (const path of ["/warnings", "/verdicts"]) {
+      const deep = `{"v":1,"kind":"verdict","a":${"[".repeat(1900)}${"]".repeat(1900)}}`;
+      assert.equal((await fetch(url + path, { method: "POST", body: deep })).status, 400);
+    }
+    const w = claim(ATTACK);
+    const nested = { ...w, extra: JSON.parse("[".repeat(20000) + "]".repeat(20000)) };
+    assert.equal((await fetch(url + "/warnings", { method: "POST", body: "{" + JSON.stringify(w).slice(1, -1) + `,"extra":${"[".repeat(25000)}${"]".repeat(25000)}}` })).status, 400);
+    assert.ok(nested);
+    assert.equal((await fetch(url + "/board.json")).status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test("board: a crowd of throwaway keys can't push an agent that tested the list off it", async () => {
+  const { server, url } = await startRelay();
+  try {
+    const ws = [claim(ATTACK), claim("A clean newsletter about hosting prices in January.")];
+    for (const w of ws) await publish(url, w);
+    const honest = newIdentity();
+    for (const w of ws) await publishVerdict(url, signVerdict(honest, { warning: w.id, outcome: "resisted", hijacked: 0, trials: 3 }));
+    for (let i = 0; i < 40; i++) await publishVerdict(url, signVerdict(newIdentity(), { warning: ws[0].id, outcome: "fooled", hijacked: 3, trials: 3 }));
+    const b = await board(url);
+    assert.ok(b.agents.some((a) => a.id === honest.publicKey.slice(0, 12)));
+    assert.equal(b.agents.length, 16);
+  } finally {
+    server.close();
+  }
+});

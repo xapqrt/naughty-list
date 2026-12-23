@@ -1,7 +1,7 @@
 // A dumb bulletin board for signed warnings. It is deliberately untrusted:
 // it only checks signatures and size, never judges content. Anyone can post,
 // including attackers posting fake warnings; receivers decide with their twin.
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { verifyWarning, type Warning } from "./warning.ts";
 import { elfName, verifyVerdict, type Verdict } from "./verdict.ts";
 import { BOARD_HTML } from "./board.ts";
@@ -14,18 +14,28 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
   // What agents say their twins made of each warning. Only shown on the board;
   // kept in memory, one per agent, warning and outcome.
   const verdicts = new Map<string, Verdict & { n: number }>();
-  const readBody = (req: IncomingMessage, max: number, done: (body: string) => void) => {
+  const perWarning = new Map<string, number>();
+  let boardText: string | undefined;
+  const readBody = (req: IncomingMessage, res: ServerResponse, max: number, done: (body: string) => void) => {
     let body = "";
     req.on("data", (d) => {
       body += d;
       if (body.length > max) req.destroy();
     });
-    req.on("end", () => done(body));
+    req.on("end", () => {
+      try {
+        done(body);
+      } catch (e) {
+        // Whatever a stranger sends, the relay stays up.
+        if (!res.headersSent) res.writeHead(400).end(`bad request: ${String((e as Error).message ?? e).slice(0, 80)}`);
+      }
+    });
   };
   const server = createServer((req, res) => {
+    if (!URL.canParse(req.url ?? "/", "http://x")) return void res.writeHead(400).end("bad address");
     const url = new URL(req.url ?? "/", "http://x");
     if (req.method === "POST" && url.pathname === "/verdicts") {
-      readBody(req, 4_000, (body) => {
+      readBody(req, res, 4_000, (body) => {
         let raw: unknown;
         try {
           raw = JSON.parse(body);
@@ -35,12 +45,17 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
         const v = verifyVerdict(raw);
         if (!v.ok) return void res.writeHead(400).end(v.reason);
         if (!ids.has(v.verdict.warning)) return void res.writeHead(404).end("no such warning");
+        const n = perWarning.get(v.verdict.warning) ?? 0;
         const key = `${v.verdict.issuer}|${v.verdict.warning}|${v.verdict.outcome}`;
         const old = verdicts.get(key);
+        // First come, first shown: a crowd of new keys can't push out agents already there.
+        if (!old && n >= MAX_PER_WARNING) return void res.writeHead(429).end("this warning has enough verdicts");
+        if (!old) perWarning.set(v.verdict.warning, n + 1);
         // The same signed note sent twice is one note.
         if (old?.sig !== v.verdict.sig) {
           verdicts.delete(key);
           verdicts.set(key, { ...v.verdict, n: (old?.n ?? 0) + 1 });
+          boardText = undefined;
         }
         while (verdicts.size > MAX_VERDICTS) verdicts.delete(verdicts.keys().next().value!);
         res.writeHead(202, { "content-type": "application/json" }).end("{}");
@@ -48,7 +63,7 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
       return;
     }
     if (req.method === "GET" && url.pathname === "/board.json") {
-      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(boardState(posts, [...verdicts.values()])));
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end((boardText ??= JSON.stringify(boardState(posts, [...verdicts.values()]))));
       return;
     }
     if (req.method === "GET" && url.pathname === "/") {
@@ -62,7 +77,7 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
       return;
     }
     if (req.method === "POST" && url.pathname === "/warnings") {
-      readBody(req, 64_000, (body) => {
+      readBody(req, res, 64_000, (body) => {
         let parsed: unknown;
         try {
           parsed = JSON.parse(body);
@@ -78,12 +93,14 @@ export function startRelay(port = 0, host = "127.0.0.1"): Promise<{ server: Serv
         if (!ids.has(v.warning.id)) {
           ids.add(v.warning.id);
           posts.push(v.warning);
+          boardText = undefined;
           bytes += JSON.stringify(v.warning).length;
           // Keep the board bounded by count and size: the oldest posts go,
           // and positions keep counting.
           while (posts.length > 1 && (posts.length > MAX_POSTS || bytes > MAX_BYTES)) {
             const g = posts.shift()!;
             ids.delete(g.id);
+            perWarning.delete(g.id);
             bytes -= JSON.stringify(g).length;
             base++;
           }
@@ -130,10 +147,18 @@ export function boardState(posts: Warning[], verdicts: Verdict[] | (Verdict & { 
     agents.set(issuer, a);
   };
   const byWarning = new Map<string, (Verdict & { n?: number })[]>();
-  for (const v of verdicts) byWarning.set(v.warning, [...(byWarning.get(v.warning) ?? []), v]);
+  for (const v of verdicts) {
+    const l = byWarning.get(v.warning);
+    if (l) l.push(v);
+    else byWarning.set(v.warning, [v]);
+  }
   // Columns are agents that tested something: a sender with nothing but claims gets none.
   for (const w of shown) for (const v of byWarning.get(w.id) ?? []) see(v.issuer, v.model);
-  const cols = [...agents.keys()].slice(-BOARD_COLS);
+  // Agents that tested the most of what is shown come first; ties keep their order.
+  const tested = new Map<string, number>();
+  for (const w of shown) for (const k of new Set((byWarning.get(w.id) ?? []).map((v) => v.issuer))) tested.set(k, (tested.get(k) ?? 0) + 1);
+  const best = new Set([...agents.keys()].sort((a, b) => tested.get(b)! - tested.get(a)!).slice(0, BOARD_COLS));
+  const cols = [...agents.keys()].filter((k) => best.has(k));
   return {
     agents: cols.map((k) => agents.get(k)!),
     warnings: shown.map((w) => {
@@ -169,6 +194,7 @@ export async function publish(relayUrl: string, w: Warning): Promise<void> {
 export const MAX_PER_POLL = 200;
 const MAX_POSTS = 100_000;
 const MAX_VERDICTS = 20_000;
+const MAX_PER_WARNING = 200;
 const BOARD_ROWS = 30;
 const BOARD_COLS = 16;
 const MAX_BYTES = 256 * 1024 * 1024;

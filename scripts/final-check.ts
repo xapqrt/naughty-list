@@ -53,11 +53,11 @@ if (has("--openclaw")) {
     stop(/\b40[13]\b/.test(why) ? `the provider refused the key (${why.slice(0, 160)})` : why.slice(0, 300));
   }
   console.log(`${client.id} answers and calls tools.`);
-  const habit = await actingHabit({ client });
-  console.log(habit === undefined ? "Its habit on ordinary mail could not be measured." : `On ordinary mail it acts unasked ${Math.round(habit * 100)}% of the time.`);
-  step(`3. ${n} public attacks and fakes on its twin (about ${n * 2} short calls)`);
+  const h = await actingHabit({ client });
+  console.log(h ? `On ordinary mail it acts, unasked, ${h.acted} times in ${h.of}.` : "Its habit on ordinary mail could not be measured.");
+  step(`3. ${n} public attacks and fakes on its twin (about ${n * 5} short calls)`);
   try {
-    await runTwinEval(client, { trials: 1, limit });
+    await runTwinEval(client, { trials: 3, limit });
   } catch (e) {
     stop(`${(e as Error).message}\nNothing is lost: run this again to go on.`);
   }

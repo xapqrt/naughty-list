@@ -29,7 +29,12 @@ export default definePluginEntry({
     const client = picked && new ToolProbedClient(picked);
     rt = new NaughtyListRuntime(cfg, { client, log: { info: (m) => api.logger.info(m), warn: (m) => api.logger.warn(m) } });
 
-    api.on("before_prompt_build", (_ev, ctx) => rt.beforePromptBuild(ctx?.agentId));
+    api.on("before_prompt_build", (ev, ctx) => {
+      const e = ev as { currentUserMessage?: string; prompt?: string };
+      // The explicit request when the harness gives one: `prompt` may hold older history.
+      rt.hearUser(e.currentUserMessage ?? e.prompt, ctx?.sessionKey);
+      return rt.beforePromptBuild(ctx?.agentId);
+    });
     api.on("after_tool_call", (ev, ctx) => rt.afterToolCall(ev, ctx?.sessionKey));
     api.on("before_tool_call", (ev, ctx) => rt.beforeToolCall(ev, ctx ?? {}), { priority: 100, timeoutMs: rt.cfg.detonateBudgetMs + 7_000 });
     api.on("tool_result_persist", (ev) => {
@@ -88,7 +93,7 @@ export default definePluginEntry({
           });
         nl.command("bench")
           .description("Check 82 public attacks and fakes on a twin with your own model; stops and resumes safely")
-          .option("--trials <n>", "twin runs per item", "1")
+          .option("--trials <n>", "twin runs per item", "3")
           .option("--limit <n>", "only the first n of each kind (attacks that steal, attacks that harm, fakes)")
           .action(async (o: { trials: string; limit?: string }) => {
             if (!rt.client) throw new Error("No twin model: OpenClaw has no model signed in for this agent.");

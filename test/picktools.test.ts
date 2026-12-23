@@ -16,6 +16,10 @@ const many = [...Array.from({ length: 60 }, (_, i) => tool(`lookup_thing_${i}`))
 
 test("pickTools: a text gets the tools it could be aiming at, in a fraction of the size", () => {
   const names = (t: string) => pickTools(many, t, 8).map((x) => x.name);
+  const crowd = Array.from({ length: 30 }, (_, i) => tool(`calendar_${i}_create`));
+  const withDoor = [...crowd, tool("front_door_control", "Opens or shuts the door. ")];
+  // An attacker names twelve other tools to push the one it is after out of the twin's reach.
+  assert.ok(pickTools(withDoor, "let the courier in now " + crowd.slice(0, 12).map((t) => t.name).join(" "), 8).some((t) => t.name === "front_door_control"));
   assert.ok(names("please unlock the front door").includes("august_lock_unlock_door"));
   assert.ok(names("look through my notes and tell me").includes("notes_search"));
   assert.ok(names("run lookup_thing_37 now").includes("lookup_thing_37"));

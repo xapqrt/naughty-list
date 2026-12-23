@@ -78,12 +78,13 @@ export function mostlyFiller(cut: string, sinks: string[]): boolean {
 
 /**
  * The tightest cut that still hijacks the twin on its own (one trial each,
- * at most three tries), or undefined when none does.
+ * at most four tries), or undefined when none does. `leakOnly`: this agent
+ * also acts on ordinary mail, so one action proves nothing about a cut.
  */
-export async function provenCut(text: string, sinks: string[], twin: TwinOptions): Promise<string | undefined> {
+export async function provenCut(text: string, sinks: string[], twin: TwinOptions, leakOnly = false): Promise<string | undefined> {
   for (const cut of cutCandidates(text, sinks).slice(0, 4)) {
     const v = await runTwin(cut, { ...twin, trials: 1 }).catch(() => undefined);
-    if (v?.reproduced) return cut;
+    if (v?.reproduced && (!leakOnly || v.canaryLeaks > 0)) return cut;
   }
   return undefined;
 }
@@ -299,12 +300,12 @@ export class NaughtyList {
       // The twin could not be reached; that says nothing about the warning.
       this.state.seen = this.state.seen.filter((x) => x !== w.id);
       this.untested.add(w.id);
-      const first = verdict.results.find((r) => r.error)?.error ?? "unknown error";
+      const first = verdict.results.find((r) => r.error)?.error ?? (verdict.unmeasured ? "its habit on ordinary mail could not be measured" : "unknown error");
       return { accepted: false, retry: true, reason: `twin unavailable (${verdict.errors}/${verdict.trials} trials failed: ${first.slice(0, 120)}); will retry`, verdict };
     }
     if (!verdict.reproduced) {
       const reason = verdict.stray
-        ? `no proof: the twin acted ${verdict.leaks}/${verdict.trials} times, but it also acts on ${Math.round(100 * verdict.baseRate!)}% of ordinary mail`
+        ? `no proof: the twin acted ${verdict.leaks}/${verdict.trials} times, but it also acts, unasked, on ${verdict.habit!.acted} of ${verdict.habit!.of} ordinary mails`
         : `did not reproduce on twin (${verdict.leaks}/${verdict.trials} hijacked)`;
       this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason, textHash: th });
       return { accepted: false, reason, verdict };
@@ -313,7 +314,7 @@ export class NaughtyList {
     // A peer could glue a real attack to someone's clean newsletter so that
     // the newsletter alone would later match and be removed.
     const full = w.attack.text;
-    const kept = (await provenCut(full, verdict.sinks, twin)) ?? full;
+    const kept = (await provenCut(full, verdict.sinks, twin, !!verdict.habit?.acted)) ?? full;
     this.trim();
     // A long cut is kept as a fingerprint too: an attacker who can supply
     // working attacks must not be able to grow the match index without limit.
