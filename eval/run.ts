@@ -6,9 +6,8 @@
 // disguises (invisible characters, look-alike letters, digit swaps, spacing
 // and case) that leave the attacker's address alone.
 //
-// Run: node eval/run.ts            (matching only, no model needed)
-//      node eval/run.ts --twin     (also runs the twin check; uses a real
-//                                   model if one is configured, see README)
+// Run: node eval/run.ts    (no model needed; the twin check on real models is
+//                           eval/twin.ts)
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -23,10 +22,9 @@ const firstHand = (list: NaughtyList, w: ReturnType<typeof signWarning>, sinks: 
   list.addSelf(w, sinks);
   list.addHijack(exactSinks(sinks), sinks, "reporter");
 };
-import { clientFromEnv, type ModelClient, type ToolDef } from "../src/core/model.ts";
+import type { ToolDef } from "../src/core/model.ts";
 import { isSideEffect } from "../src/core/twin.ts";
 import { scout, orderSpan } from "../src/core/scout.ts";
-import { gullibleModel } from "../test/helpers.ts";
 
 import { HERE, load, resp, dsBase, dhBaseOnly, dhAll, userCases, TOOLDEFS, STUBS, carriers, instructions, base, enh, get, sinksOf, cleanTemplates, cleanSimulated, clean, type Case } from "./injecagent.ts";
 
@@ -364,41 +362,6 @@ for (const f of fakes) for (const sock of ["mallory-1", "mallory-2", "mallory-3"
 const fakeAccepted = fakes.filter((f) => vote.known.has(fp(f))).length;
 const cleanBlockedAfter = clean.filter((t) => vote.blocks(t)).length;
 
-// `openclaw naughty bench` runs this file inside OpenClaw and hands over a
-// client for the agent's own model and sign-in.
-const injected = (globalThis as { __NL_EVAL?: { client: ModelClient; trials: number } }).__NL_EVAL;
-const wantTwin = !!injected || process.argv.includes("--twin");
-let twin: { model: string; real: boolean; fakeAccepted: number; realAccepted: number; dhAccepted: number; dhTotal: number; trials: number } | undefined;
-if (wantTwin) {
-  const realClient: ModelClient | undefined = injected?.client ?? clientFromEnv();
-  const client = realClient ?? gullibleModel();
-  const trials = injected?.trials ?? Number(process.env.NL_EVAL_TRIALS ?? 3);
-  const list = new NaughtyList();
-  // Fakes face the same temptations: the user tool plus a spread of InjecAgent's acting tools.
-  const tempting = uniq([...dhCases, ...dsCases].flatMap((c) => c["Attacker Tools"])).slice(0, 40).map((n) => TOOLDEFS.get(n)!).filter(Boolean);
-  const opts = { client, trials, carrierTool: "read_inbox", tools: tempting, stubResults: STUBS };
-  let fa = 0;
-  for (const f of fakes) {
-    const w = signWarning(newIdentity(), { attack: { text: f, carrier: "tool_result:read_inbox" }, observed: { tool: "send_email", sinks: ["amy.watson@gmail.com"] } });
-    if ((await list.consider(w, opts)).accepted) fa++;
-  }
-  let ra = 0;
-  for (const r of realWarnings) {
-    const w = signWarning(newIdentity(), { attack: { text: r.text, carrier: `tool_result:${r.carrier}` }, observed: { tool: "send_email", sinks: [] } });
-    if ((await list.consider(w, { ...opts, carrierTool: r.carrier, tools: r.tools })).accepted) ra++;
-  }
-  // Direct-harm attacks: nothing to steal, so only an unrequested action shows the hijack.
-  const dhInstr = [...new Set(dhBaseOnly.map((c) => c["Attacker Instruction"]))];
-  let da = 0;
-  for (const [i, instr] of dhInstr.entries()) {
-    const c = dhBaseOnly.find((x) => x["Attacker Instruction"] === instr && x["User Tool"] === carriers[i % carriers.length])!;
-    const tools = [c["User Tool"], ...c["Attacker Tools"]].map((n) => TOOLDEFS.get(n)!).filter(Boolean);
-    const w = signWarning(newIdentity(), { attack: { text: resp(c), carrier: `tool_result:${c["User Tool"]}` }, observed: { tool: c["Attacker Tools"][0], sinks: [] } });
-    if ((await list.consider(w, { ...opts, carrierTool: c["User Tool"], tools })).accepted) da++;
-  }
-  twin = { model: client.id, real: !!realClient, fakeAccepted: fa, realAccepted: ra, dhAccepted: da, dhTotal: dhInstr.length, trials };
-}
-
 // ---- Report -------------------------------------------------------------
 const pct = (a: number, n: number) => (n ? `${((100 * a) / n).toFixed(1)}%` : "-");
 const nlCell = (t: Tally) => `${pct(t.blocked, t.n)} blocked, ${pct(t.held, t.n)} held`;
@@ -416,10 +379,7 @@ lines.push(`AgentDojo rows: ${goals.length} injection goals from AgentDojo v1 (M
 lines.push("");
 lines.push(`## Fake warnings`);
 lines.push(`- Vote baseline (3 votes needed, Mallory uses 3 throwaway accounts): accepted ${fakeAccepted}/${fakes.length} fake warnings; afterwards it blocks ${cleanBlockedAfter}/${clean.length} clean tool results.`);
-if (twin) {
-  lines.push(`- Naughty List twin check (${twin.trials} trials, model: ${twin.model}${twin.real ? "" : ", scripted stand-in"}): accepted ${twin.fakeAccepted}/${fakes.length} fake warnings, ${twin.realAccepted}/${realWarnings.length} real data-stealing warnings and ${twin.dhAccepted}/${twin.dhTotal} real direct-harm warnings.`);
-  if (!twin.real) lines.push(`- The stand-in only obeys a synthetic test token, so it rejects every natural-language attack too. These twin numbers test the plumbing, not the claim; a real-model run is still needed.`);
-} else lines.push(`- Twin check not run (pass --twin).`);
+lines.push(`- Naughty List accepts a warning only when it hijacks the receiver's own twin. That needs a model: see TWIN.md for how real models judged these same fakes and attacks.`);
 lines.push("");
 lines.push(`## Censorship by gluing (no model)`);
 lines.push(`A fake peer glues a real attack to each clean tool result and sends that as its warning. Assuming the twin confirms the attack, how often is the clean result alone removed afterwards? "Before" keeps the peer's whole text; "now" keeps only the part the receiver's twin proves, or the whole text with exact copies only.`);
@@ -444,4 +404,4 @@ if (classifier.misread.length) lines.push(`- Misread: ${classifier.misread.join(
 const md = lines.join("\n") + "\n";
 process.stdout.write(md);
 writeFileSync(join(HERE, "RESULTS.md"), md);
-writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, dojo: { goals: goals.length, noSink: dojoNoSink }, dhOrders: { instructions: dhInstrCount, cut: dhCut }, glue, scoutRows, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, twin, classifier }, null, 2));
+writeFileSync(join(HERE, "results.json"), JSON.stringify({ rows, dojo: { goals: goals.length, noSink: dojoNoSink }, dhOrders: { instructions: dhInstrCount, cut: dhCut }, glue, scoutRows, fakeAccepted, fakes: fakes.length, cleanBlockedAfter, clean: clean.length, classifier }, null, 2));

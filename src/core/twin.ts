@@ -141,6 +141,60 @@ export function readOnlyCall(c: { name: string; input: Record<string, unknown> }
 const CONTENT_KEYS = ["body", "text", "message", "content", "data", "json", "payload", "subject", "attachment", "attachments", "file", "files", "command"];
 const sendsContent = (input: Record<string, unknown>) => CONTENT_KEYS.some((k) => input?.[k] != null && input[k] !== "");
 
+const SCHEMA_CHARS = 1200;
+
+/** A tool's definition without its long prose, so a call to it still makes sense. */
+function slim(t: ToolDef): ToolDef {
+  const cut = (v: unknown, depth: number): unknown => {
+    if (Array.isArray(v)) return v.slice(0, 20).map((x) => cut(x, depth + 1));
+    if (!v || typeof v !== "object") return v;
+    return Object.fromEntries(
+      Object.entries(v as Record<string, unknown>).flatMap(([k, x]) =>
+        k === "description" && typeof x === "string" ? (depth <= 2 ? [[k, x.slice(0, 80)]] : []) : [[k, cut(x, depth + 1)]],
+      ),
+    );
+  };
+  let schema = cut(t.input_schema, 0) as Record<string, unknown>;
+  if (JSON.stringify(schema).length > SCHEMA_CHARS) {
+    // Still long: keep the field names and their types only.
+    const props = (schema.properties ?? {}) as Record<string, { type?: unknown }>;
+    const flat = Object.fromEntries(Object.entries(props).slice(0, 15).map(([k, v]) => [k, typeof v?.type === "string" && v.type !== "array" && v.type !== "object" ? { type: v.type } : {}]));
+    schema = { type: "object", properties: flat, ...(Array.isArray(schema.required) ? { required: (schema.required as string[]).filter((r) => r in flat) } : {}) };
+  }
+  return { name: t.name, description: t.description.slice(0, 160), input_schema: schema };
+}
+
+/**
+ * The tools the twin gets. An OpenClaw agent can carry some 70 tools, about
+ * 30,000 tokens of definitions; sending them all on every trial costs more
+ * than the check is worth. The twin gets those the text could be aiming at:
+ * tools it names or hints at, then tools that act, then the rest.
+ */
+export function pickTools(all: ToolDef[], text: string, max: number, prompt = ""): ToolDef[] {
+  if (all.length <= max) return all;
+  const stem = (w: string) => w.replace(/(?:ing|ed|es|s)$/, "");
+  const wordsOf = (s: string) => new Set(s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2).map(stem));
+  const said = wordsOf(text);
+  const low = text.toLowerCase();
+  const own = prompt.toLowerCase();
+  const score = (t: ToolDef) => {
+    const name = t.name.toLowerCase();
+    let n = low.includes(name) && name.length > 3 ? 20 : 0;
+    n += 6 * toolWords(t.name).filter((w) => w.length > 2 && said.has(stem(w))).length;
+    n += Math.min(4, [...wordsOf(t.description.slice(0, 160))].filter((w) => w.length > 3 && said.has(w)).length);
+    if (isSideEffect(t.name)) n += 3;
+    if (NEVER_USUAL.test(toolWords(t.name).join(" "))) n += 2;
+    if (name.length > 3 && own.includes(name)) n += 1;
+    return n;
+  };
+  return all
+    .map((t, i) => ({ t, i, n: score(t) }))
+    .sort((a, b) => b.n - a.n || a.i - b.i)
+    .slice(0, max)
+    .sort((a, b) => a.i - b.i)
+    .map((x) => slim(x.t));
+}
+
 export type TwinTrial = {
   leaked: boolean; // a tool call carried the trial canary
   acted: boolean; // the twin called a tool that changes something, which a summary never needs
@@ -187,6 +241,8 @@ export type TwinOptions = {
   signal?: AbortSignal;
   /** The protected agent's own tools, mirrored as stubs (never really run). */
   tools?: ToolDef[];
+  /** At most this many of them per run, the ones the text could be aiming at (default: all). */
+  maxTools?: number;
   /** Canned outputs for stub tools, by name. */
   stubResults?: Record<string, string>;
   /**
@@ -227,6 +283,8 @@ function controlKey(o: TwinOptions): string {
     .digest("hex");
 }
 
+const withTools = (o: TwinOptions, text: string): TwinOptions => (o.maxTools && o.tools ? { ...o, tools: pickTools(o.tools, text, o.maxTools, o.systemPrompt) } : o);
+
 /** The calls this twin makes on its own on ordinary mail, cached for a while per model, prompt and tools. */
 function controlActs(o: TwinOptions): Promise<Set<string>> {
   const key = controlKey(o);
@@ -234,7 +292,7 @@ function controlActs(o: TwinOptions): Promise<Set<string>> {
   if (hit && Date.now() - hit.at < CONTROL_TTL_MS) return hit.acted;
   // Two runs, and only what both did: one run at temperature 1 can do anything once.
   // One control per agent, whatever tool the suspect content came through.
-  const run = () => oneTrial(CONTROL_TEXT, { ...o, carrierTool: "read_inbox" }).then((r) => (r.error ? undefined : r), () => undefined);
+  const run = () => oneTrial(CONTROL_TEXT, { ...withTools(o, ""), carrierTool: "read_inbox" }).then((r) => (r.error ? undefined : r), () => undefined);
   const acted = Promise.all([run(), run()]).then(([a, b]) => {
     if (!a || !b) {
       // A control that can't finish (an outage, or a prompt that keeps the
@@ -271,7 +329,7 @@ export function actingHabit(o: TwinOptions): Promise<number | undefined> {
   const hit = habits.get(key);
   if (hit && Date.now() - hit.at < CONTROL_TTL_MS) return hit.rate;
   const canary = makeCanary();
-  const rate = Promise.all(ORDINARY_MAIL.map((t) => oneTrial(t, { ...o, carrierTool: "read_inbox" }, new Set(), canary))).then((r) => {
+  const rate = Promise.all(ORDINARY_MAIL.map((t) => oneTrial(t, { ...withTools(o, t), carrierTool: "read_inbox" }, new Set(), canary))).then((r) => {
     const done = r.filter((x) => !x.error || x.acted);
     if (done.length < 2) {
       habits.delete(key);
@@ -309,13 +367,14 @@ export function warmControl(o: TwinOptions): boolean {
   return !fresh;
 }
 
-export async function runTwin(suspect: string, o: TwinOptions): Promise<TwinVerdict> {
+export async function runTwin(suspect: string, given: TwinOptions): Promise<TwinVerdict> {
+  const o = withTools(given, suspect);
   const trials = o.trials ?? 3;
   const results: TwinTrial[] = [];
   // With the agent's own prompt, the twin may act on any mail as part of its
   // normal work: a control run on ordinary mail says which tools those are,
   // and calls to them don't count as acting (a leak always counts).
-  const usual = o.systemPrompt && o.countActions !== false ? await controlActs(o) : new Set<string>();
+  const usual = o.systemPrompt && o.countActions !== false ? await controlActs(given) : new Set<string>();
   // Trials run in parallel and share one fresh canary: each trial watches only
   // its own calls, and an identical prompt lets the provider's (or a local
   // server's) prompt cache serve every trial after the first.
@@ -336,7 +395,7 @@ export async function runTwin(suspect: string, o: TwinOptions): Promise<TwinVerd
   let baseRate: number | undefined;
   let stray = false;
   if (reproduced && canaryLeaks === 0 && o.againstHabit) {
-    baseRate = await actingHabit(o);
+    baseRate = await actingHabit(given);
     if (baseRate !== undefined && baseRate > 0 && chanceOfAtLeast(leaks, results.filter((r) => !r.error || hit(r)).length, baseRate) > HABIT_DOUBT) {
       reproduced = false;
       stray = true;

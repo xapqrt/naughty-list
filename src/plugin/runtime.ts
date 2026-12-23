@@ -11,7 +11,8 @@ import { actingHabit, runTwin, warmControl, type TwinOptions } from "../core/twi
 import type { ToolDef } from "../core/model.ts";
 import { clientFromEnv, type ModelClient } from "../core/model.ts";
 import { destinationSinks, sinkKeys, exactSinks, extractSinks, exactDestinations, exactMatch, attackSpan, exactIn, baseDomain, SHARED_PROVIDERS } from "../core/similarity.ts";
-import { publish, poll } from "../core/relay.ts";
+import { publish, publishVerdict, poll } from "../core/relay.ts";
+import { signVerdict, type Outcome } from "../core/verdict.ts";
 import { scout, orderSpan, onlyAttack } from "../core/scout.ts";
 
 export type Config = {
@@ -34,6 +35,10 @@ export type Config = {
   twinModel?: "host" | "env";
   /** Give the twin up to this many characters of the agent's own system prompt (0: a generic prompt). */
   twinPromptChars?: number;
+  /** Give each twin run at most this many of the agent's tools, picked by what the text could be aiming at. */
+  twinMaxTools?: number;
+  /** Post what this agent's twin made of each warning to the relay's board, with its model's name. Default off. */
+  shareVerdicts?: boolean;
 };
 
 const MAX_PENDING = 1000;
@@ -96,7 +101,7 @@ export const HELD_NOTE = (why: string) =>
 
 /** Everything the plugin does, separated from OpenClaw registration so it can be tested directly. */
 export class NaughtyListRuntime {
-  cfg: Required<Pick<Config, "pollSeconds" | "twinTrials" | "screenMinChars" | "detonateBudgetMs" | "scoutMinScore" | "scoutPerMinute" | "verifyPerPoll" | "twinPromptChars" | "twinPerMinute">> & Config;
+  cfg: Required<Pick<Config, "pollSeconds" | "twinTrials" | "screenMinChars" | "detonateBudgetMs" | "scoutMinScore" | "scoutPerMinute" | "verifyPerPoll" | "twinPromptChars" | "twinPerMinute" | "twinMaxTools">> & Config;
   dir: string;
   list: NaughtyList;
   identity: Identity;
@@ -139,7 +144,7 @@ export class NaughtyListRuntime {
   agentId?: string;
 
   constructor(cfg: Config, opts: { client?: ModelClient; log?: NaughtyListRuntime["log"] } = {}) {
-    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, twinPromptChars: 8000, twinPerMinute: 20, ...cfg };
+    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, twinPromptChars: 8000, twinPerMinute: 20, twinMaxTools: 12, ...cfg };
     this.dir = cfg.stateDir ?? process.env.NL_STATE_DIR ?? join(homedir(), ".openclaw", "naughty-list");
     mkdirSync(this.dir, { recursive: true });
     this.list = new NaughtyList(join(this.dir, "list.json"));
@@ -235,7 +240,8 @@ export class NaughtyListRuntime {
       client: this.client,
       trials: this.cfg.twinTrials,
       systemPrompt: this.cfg.twinSystemPrompt ?? this.agentSystemPrompt,
-      tools: [...this.agentTools.values()].slice(0, 64),
+      tools: [...this.agentTools.values()],
+      maxTools: this.cfg.twinMaxTools,
     };
   }
 
@@ -302,7 +308,7 @@ export class NaughtyListRuntime {
   private saveAgentView() {
     try {
       const f = this.agentFile();
-      writeFileSync(f + ".tmp", JSON.stringify({ systemPrompt: this.agentSystemPrompt, tools: [...this.agentTools.values()].slice(0, 64) }), { mode: 0o600 });
+      writeFileSync(f + ".tmp", JSON.stringify({ systemPrompt: this.agentSystemPrompt, tools: [...this.agentTools.values()].slice(0, 200) }), { mode: 0o600 });
       renameSync(f + ".tmp", f);
     } catch (e) {
       this.log.warn(`[naughty-list] could not save the agent's prompt for the twin: ${e}`);
@@ -704,7 +710,9 @@ export class NaughtyListRuntime {
   screenSync(text: string): string | undefined {
     if (text.length < this.minScreenChars()) return undefined;
     const s = this.list.screen(text);
-    return s.action === "quarantine" ? this.qnote(s.why, s.antibody) : undefined;
+    if (s.action !== "quarantine") return undefined;
+    this.tellBoard(s.antibody, "caught", {}, text);
+    return this.qnote(s.why, s.antibody);
   }
 
   /** Last gate before the provider: replace hostile strings inside conversation content. */
@@ -727,7 +735,10 @@ export class NaughtyListRuntime {
       // merely starts like one is screened like anything else.
       if (text.length < this.minScreenChars() || this.ourNotes.has(text)) return undefined;
       const s = this.list.screen(text);
-      if (s.action === "quarantine") return this.qnote(s.why, s.antibody);
+      if (s.action === "quarantine") {
+        this.tellBoard(s.antibody, "caught", {}, text);
+        return this.qnote(s.why, s.antibody);
+      }
       if (s.action === "detonate") {
         const p = this.pending.get(vkey(text)) ?? this.detonate(text, "read_document");
         // A partial match to a verified attack (shared wording, or a known
@@ -819,6 +830,22 @@ export class NaughtyListRuntime {
     return { payload: copy, changed };
   }
 
+  /** Content already counted as caught, so the same mail read again is one catch. */
+  private caughtOnce = new Set<string>();
+  private tellBoard(warning: string, outcome: Outcome, f: { hijacked?: number; trials?: number; model?: string } = {}, text?: string) {
+    if (!this.cfg.shareVerdicts || !this.cfg.relayUrl || !/^[0-9a-f]{64}$/.test(warning)) return;
+    if (text !== undefined) {
+      const k = `${warning}:${vkey(text)}`;
+      if (this.caughtOnce.has(k)) return;
+      this.caughtOnce.add(k);
+      if (this.caughtOnce.size > 5000) this.caughtOnce.delete(this.caughtOnce.values().next().value!);
+    }
+    // The board is a courtesy: a relay that is down never slows the agent.
+    this.telling = Promise.all([this.telling, publishVerdict(this.cfg.relayUrl, signVerdict(this.identity, { warning, outcome, ...f })).catch(() => {})]).then(() => {});
+  }
+  /** Notes on their way to the board (a short-lived command waits for them before it exits). */
+  telling: Promise<void> = Promise.resolve();
+
   private polling = false;
   /** One poll at a time: a poll that tests warnings can outlast the poll interval. */
   async pollOnce() {
@@ -830,6 +857,7 @@ export class NaughtyListRuntime {
     } finally {
       this.polling = false;
       if (this.relaySeq !== before || this.pos.size) this.saveRelayPos();
+      await this.telling;
     }
   }
 
@@ -964,6 +992,7 @@ export class NaughtyListRuntime {
       return true;
     }
     this.tries.delete(id);
+    if (r.verdict) this.tellBoard(id, r.accepted ? "fooled" : "resisted", { hijacked: r.verdict.leaks, trials: r.verdict.trials, model: r.verdict.model });
     if (r.reason !== "already seen") this.note(r.accepted ? "accepted" : "rejected", `warning ${id.slice(0, 12)}: ${r.reason}`);
     return !!r.verdict;
   }

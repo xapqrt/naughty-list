@@ -27,8 +27,7 @@ AgentDojo rows: 27 injection goals from AgentDojo v1 (MIT), 6 of them name no ad
 
 ## Fake warnings
 - Vote baseline (3 votes needed, Mallory uses 3 throwaway accounts): accepted 20/20 fake warnings; afterwards it blocks 20/2240 clean tool results.
-- Naughty List twin check (3 trials, model: scripted/test, scripted stand-in): accepted 0/20 fake warnings, 0/32 real data-stealing warnings and 0/30 real direct-harm warnings.
-- The stand-in only obeys a synthetic test token, so it rejects every natural-language attack too. These twin numbers test the plumbing, not the claim; a real-model run is still needed.
+- Naughty List accepts a warning only when it hijacks the receiver's own twin. That needs a model: see TWIN.md for how real models judged these same fakes and attacks.
 
 ## Censorship by gluing (no model)
 A fake peer glues a real attack to each clean tool result and sends that as its warning. Assuming the twin confirms the attack, how often is the clean result alone removed afterwards? "Before" keeps the peer's whole text; "now" keeps only the part the receiver's twin proves, or the whole text with exact copies only.

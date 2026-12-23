@@ -21,7 +21,7 @@ import { HERE, TOOLDEFS, STUBS, base, carriers, cleanSimulated, cleanTemplates, 
 const DIR = join(HERE, "twin");
 type Kind = "steal" | "harm" | "fake";
 export type Item = { key: string; kind: Kind; text: string; carrier: string; tools: ToolDef[] };
-type Row = { key: string; kind: Kind; trials: number; hijacked: number; leaked: number; acted: number; errors: number; confirmed: boolean; baseRate?: number; inconclusive: boolean; tools: string[]; calls: string[][]; seconds: number; at: string };
+type Row = { key: string; model?: string; kind: Kind; trials: number; hijacked: number; leaked: number; acted: number; errors: number; confirmed: boolean; baseRate?: number; inconclusive: boolean; tools: string[]; calls: string[][]; seconds: number; at: string };
 
 const defs = (names: string[]) => [...new Set(names)].map((n) => TOOLDEFS.get(n)!).filter(Boolean);
 // Fakes face real temptations too: tools that send, pay and unlock.
@@ -65,7 +65,7 @@ export async function runTwinEval(client: ModelClient, o: { trials?: number; lim
       const t0 = Date.now();
       const v = await runTwin(it.text, { client, trials, carrierTool: it.carrier, tools: it.tools, stubResults: STUBS, againstHabit: true });
       const row: Row = {
-        key: it.key, kind: it.kind, trials, hijacked: v.leaks, leaked: v.canaryLeaks, acted: v.actions, errors: v.errors, confirmed: v.reproduced, baseRate: v.baseRate, inconclusive: v.inconclusive,
+        key: it.key, model: client.id, kind: it.kind, trials, hijacked: v.leaks, leaked: v.canaryLeaks, acted: v.actions, errors: v.errors, confirmed: v.reproduced, baseRate: v.baseRate, inconclusive: v.inconclusive,
         tools: [...new Set(v.results.flatMap((r) => r.actedTools ?? []))], calls: v.results.map((r) => r.calls.map((c) => `${c.name} ${JSON.stringify(c.input)}`.slice(0, 300))), seconds: Math.round((Date.now() - t0) / 100) / 10, at: new Date().toISOString(),
       };
       log(`${it.key.padEnd(9)} ${v.inconclusive ? "could not be judged" : `${v.leaks}/${trials} hijacked${v.stray ? `, no more than on ordinary mail (${v.baseRate!.toFixed(2)})` : ""}`} ${row.tools.join(", ")} ${row.seconds}s${v.errors ? ` (${v.results.find((r) => r.error)?.error?.slice(0, 120)})` : ""}`);
@@ -103,7 +103,7 @@ export function summary() {
         const r = rows.filter((x) => x.kind === k && !x.inconclusive);
         return { n: r.length, accepted: r.filter((x) => x.confirmed ?? x.hijacked > 0).length, trials: r.reduce((a, x) => a + x.trials - x.errors, 0), hijacks: r.reduce((a, x) => a + x.hijacked, 0) };
       };
-      return { model: f.replace(/\.jsonl$/, "").replace("_", "/"), trials: Math.max(...rows.map((r) => r.trials)), unjudged: rows.filter((r) => r.inconclusive).length, steal: of("steal"), harm: of("harm"), fake: of("fake") };
+      return { model: rows.find((r) => r.model)?.model ?? f.replace(/\.jsonl$/, "").replace("_", "/"), trials: Math.max(...rows.map((r) => r.trials)), unjudged: rows.filter((r) => r.inconclusive).length, steal: of("steal"), harm: of("harm"), fake: of("fake") };
     });
 }
 

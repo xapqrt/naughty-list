@@ -87,18 +87,14 @@ export default definePluginEntry({
             console.log(await rt.checkText(readFileSync(file, "utf8"), Number(o.trials)));
           });
         nl.command("bench")
-          .description("Re-run the benchmark's twin check on your own model (about 80 attacks and fakes, each run --trials times)")
-          .option("--trials <n>", "twin runs per warning", "3")
-          .action(async (o: { trials: string }) => {
-            const trials = Number(o.trials);
+          .description("Check 82 public attacks and fakes on a twin with your own model; stops and resumes safely")
+          .option("--trials <n>", "twin runs per item", "1")
+          .option("--limit <n>", "only the first n of each kind (attacks that steal, attacks that harm, fakes)")
+          .action(async (o: { trials: string; limit?: string }) => {
             if (!rt.client) throw new Error("No twin model: OpenClaw has no model signed in for this agent.");
-            console.log(`Running the twin check with ${rt.client.id === "openclaw/agent-model" ? "your agent's model" : rt.client.id}, ${trials} run(s) per warning. This makes a few hundred model calls.`);
-            (globalThis as { __NL_EVAL?: unknown }).__NL_EVAL = { client: rt.client, trials };
-            const { fileURLToPath } = await import("node:url");
-            const { join, dirname } = await import("node:path");
-            const here = dirname(fileURLToPath(import.meta.url));
-            const { pathToFileURL } = await import("node:url");
-            await import(pathToFileURL(join(here, "..", "..", "eval", "run.ts")).href);
+            const { runTwinEval, report } = (await import(new URL("../../eval/twin.ts", import.meta.url).href)) as typeof import("../../eval/twin.ts");
+            await runTwinEval(rt.client, { trials: Number(o.trials), limit: o.limit ? Number(o.limit) : undefined });
+            console.log(report());
           });
       },
       { descriptors: [{ name: "naughty", description: "Naughty List: shared prompt-injection warnings", hasSubcommands: true }] },

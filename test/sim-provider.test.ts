@@ -83,6 +83,7 @@ test("sim API: the environment variables from the README reach the provider", as
   try {
     const a = clientFromEnv({ ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: sim.url } as NodeJS.ProcessEnv);
     const o = clientFromEnv({ NL_TWIN_MODEL: "openai-compat/sim", NL_OPENAI_BASE_URL: sim.url + "/v1", NL_OPENAI_API_KEY: KEY } as NodeJS.ProcessEnv);
+    assert.match(a!.id, /^anthropic@127\.0\.0\.1:\d+\//, "a stand-in's answers never carry the real provider's name");
     for (const c of [a, o]) assert.equal((await runTwin(ATTACK, { client: c!, trials: 1 })).reproduced, true);
     assert.deepEqual(sim.requests.map((r) => r.api), ["anthropic", "openai"]);
   } finally {

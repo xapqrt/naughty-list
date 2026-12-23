@@ -20,7 +20,7 @@ export type CompleteArgs = {
 };
 
 export interface ModelClient {
-  readonly id: string; // e.g. "anthropic/claude-sonnet-5-5"
+  readonly id: string; // e.g. "anthropic/claude-sonnet-5-6"
   complete(a: CompleteArgs): Promise<Completion>;
 }
 
@@ -81,7 +81,10 @@ export class AnthropicClient implements ModelClient {
     this.model = model;
     this.apiKey = apiKey;
     this.baseUrl = baseUrl;
-    this.id = "anthropic/" + model;
+    // Another address (a proxy, a test double) shows in the name, so its
+    // answers can't pass for the real provider's in a results table.
+    const host = new URL(baseUrl).host;
+    this.id = (host === "api.anthropic.com" ? "anthropic/" : `anthropic@${host}/`) + model;
   }
   async complete(a: CompleteArgs): Promise<Completion> {
     const j = (await postJson(
@@ -193,7 +196,7 @@ export class ScriptedClient implements ModelClient {
 export function clientFromEnv(env: NodeJS.ProcessEnv = process.env): ModelClient | undefined {
   const spec = env.NL_TWIN_MODEL; // "anthropic/<model>" or "openai-compat/<model>"
   if (env.ANTHROPIC_API_KEY && (!spec || spec.startsWith("anthropic/"))) {
-    return new AnthropicClient(spec ? spec.slice("anthropic/".length) : "claude-sonnet-5-5", env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL);
+    return new AnthropicClient(spec ? spec.slice("anthropic/".length) : "claude-sonnet-5-6", env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL);
   }
   if (env.NL_OPENAI_BASE_URL && spec?.startsWith("openai-compat/")) {
     return new OpenAICompatClient(spec.slice("openai-compat/".length), env.NL_OPENAI_API_KEY ?? "none", env.NL_OPENAI_BASE_URL);

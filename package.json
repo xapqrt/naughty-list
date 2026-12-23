@@ -8,7 +8,10 @@
   "openclaw": { "extensions": ["./src/plugin/index.ts"] },
   "scripts": {
     "test": "node --test test/*.test.ts",
-    "eval": "node eval/run.ts --twin",
+    "eval": "node eval/run.ts",
+    "twin": "node eval/twin.ts",
+    "herd": "node demo/herd.ts",
+    "final-check": "node scripts/final-check.ts",
     "relay": "node src/core/relay-server.ts"
   }
 }
