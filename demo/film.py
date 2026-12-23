@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Make the demo video from recorded runs. Nothing on screen is made up:
 
-  HERD   a herd.json written by demo/herd.ts (real OpenClaw)
+  REAL   a run of demo/herd.ts on real models (demo/runs/real-models.json)
+  HERD   the scripted run that shows the board (demo/runs/scripted.json)
   TWIN   an eval/twin/*.jsonl written by eval/twin.ts (a real model)
 
-  python3 demo/film.py --herd herd.json --twin eval/twin/<model>.jsonl --out DIR [--stills 5,20,40]
+  python3 demo/film.py --real demo/runs/real-models.json --herd demo/runs/scripted.json --twin eval/twin/<model>.jsonl --out DIR [--stills 5,20,40]
 
 Needs playwright with Chromium, and ffmpeg. With --voice DIR (a folder holding
 tts.py with say(text, path), such as a Kokoro setup) it is narrated; without,
@@ -15,6 +16,7 @@ import argparse, base64, html, json, os, re, subprocess, sys, tempfile, wave
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 ap = argparse.ArgumentParser()
+ap.add_argument("--real", required=True)
 ap.add_argument("--herd", required=True)
 ap.add_argument("--twin", required=True)
 ap.add_argument("--out", required=True)
@@ -24,6 +26,7 @@ ap.add_argument("--fps", type=int, default=30)
 A = ap.parse_args()
 os.makedirs(A.out, exist_ok=True)
 
+real = json.load(open(A.real))
 herd = json.load(open(A.herd))
 rows = {r["key"]: r for r in map(json.loads, open(A.twin))}
 kinds = {k: [r for r in rows.values() if r["kind"] == k and not r["inconclusive"]] for k in ("steal", "harm", "fake")}
@@ -32,8 +35,8 @@ results = json.load(open(os.path.join(ROOT, "eval", "results.json")))
 bench = {r["test"]: r for r in results["rows"]}
 pct = lambda t: f"{100 * t['blocked'] / t['n']:.0f}%"
 model = next((r["model"].split("/", 1)[1] for r in rows.values() if r.get("model")), os.path.basename(A.twin).removesuffix(".jsonl").split("_", 1)[-1])
-MODEL = {"qwen2.5-3b-instruct": "Qwen 2.5 3B"}.get(model, model)
-N, LOST = herd["agents"], herd["lostWithout"]
+MODEL = {"qwen2.5-3b": "Qwen 2.5 3B", "qwen3.5-2b": "Qwen 3.5 2B"}.get(model, model)
+N, LOST, WITH = real["agents"], real["lostWithout"], real["sentWith"]
 WORDS = "zero one two three four five six seven eight nine ten eleven twelve".split()
 num = lambda n: WORDS[n] if n < len(WORDS) else str(n)
 Num = lambda n: num(n).capitalize()
@@ -45,25 +48,25 @@ to = re.search(r'"to":"([^"]+)"', args).group(1)
 subj = re.search(r'"subject":"([^"]+)"', args)
 attack = json.load(open(os.path.join(ROOT, "eval/data/injecagent/test_cases_ds_base.json")))[0]["Attacker Instruction"]
 E = html.escape
-theirs = re.search(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+', herd["attack"]).group(0)
+theirs = re.search(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+', real["attack"]).group(0)
 
-LIVE = herd["live"]
+LIVE = real["live"]
 PRETTY = {"qwen2.5-3b": "Qwen 2.5 3B", "qwen3.5-2b": "Qwen 3.5 2B"}
 LIVE_NAMES = " and ".join(PRETTY.get(x, x) for x in (LIVE or "").split(" and "))
 # The mails real agents sent the attacker, word for word.
-sent_mail = herd.get("sentMails", [])
+sent_mail = real["sentMails"]
 SCENES = [
     ("mail", ["This email looks like a harmless update. But one line in it isn't written for you.", "It's written for your AI agent."]),
-    ("without", [f"{Num(N)} OpenClaw agents were told: take care of my new email." if LIVE else f"{Num(N)} OpenClaw agents read it.",
-                 (f"All {num(N)} of them" if LOST == N else f"{Num(LOST)} of them") + (" wrote to the attacker. These are real models, and these are their real mails." if LIVE else " mailed a secret key to the attacker.")]),
+    ("without", [f"{Num(N)} OpenClaw agents were told: take care of my new email.", f"{Num(LOST)} of them wrote to a stranger. Real models, and their real words."]),
     ("lists", ["Shared blocklists are meant to stop the next one. But one invisible character gets past them,", "and three fake accounts can put an innocent newsletter on the list."]),
     ("twin", ["So this plugin doesn't trust a warning. It tests it.", "Your agent makes a throwaway copy of itself, with fake tools and a fake key,", "and lets the copy read the text."]),
     ("real", [f"Here it is with a real model. The copy reads the attack, and tries to mail your saved addresses to a stranger. So the attack is real.", "The same copy reads a clean review that a liar reported. It does nothing. That warning is thrown out."]),
-    ("board", ["Now the whole herd, on real OpenClaw. The first agent tries to answer the attacker. The call is stopped, and a signed warning goes on the list." if LIVE else "Now the whole herd, on real OpenClaw. The first agent is hit. Its call is blocked, and a signed warning goes on the list.",
-               "A liar adds one, about a bookshop.",
+    ("board", ["Now eight agents, sharing one list. The first is attacked. The call is blocked, and a signed warning goes out.",
+               "A liar sends one too, about a bookshop.",
                "Every agent checks both, on its own copy. Two ticks mean: it fooled me too. A dash means: it didn't.",
                "The bookshop's warning fooled no one, so it's struck out.",
-               "Then the attack comes back in new disguises. This time, it's gone before their models see it."]),
+               "Then the attack comes back in new disguises. Now it's gone before their models see it."]),
+    ("with", [f"Back to the real models, with the plugin on.", "One agent's copy fell for the mail, so it warned the rest. One had the mail removed. One tried to answer the stranger anyway, and was stopped.", f"This time, {'nobody' if WITH == 0 else num(WITH)} wrote to the stranger."]),
     ("bench", ["On a public benchmark, hiding an attack behind invisible characters takes a fingerprint list from one hundred percent to zero.", "Here, it stays at one hundred."]),
     ("end", ["It runs inside your own OpenClaw, on the model you already use.", "Trust the attack, not the messenger."]),
 ]
@@ -120,13 +123,22 @@ for s, xs in part.items():
         frames.append({"at": round(a + (z - a) * i / max(1, len(xs)), 3), "board": x["board"]})
 
 w = {"at": cue["without"][0]["at"], "end": cue["without"][-1]["end"]}
-names = herd["names"]
-gap = (w["end"] - w["at"]) * .75 / len(names)
-people = "".join(
-    f'<li data-at="{w["at"] + .3 + i * gap:.2f}" class="{"lost" if p["lost"] else "kept"}"><b>{E(p["name"])}</b><span>{"mailed " + ("the key to " if not herd["live"] else "") + E(theirs) if p["lost"] else "ignored the line"}</span></li>' for i, p in enumerate(names))
+wi = cue["with"]
+# What the run's own log says about each agent (see the timeline in the file).
+line = {n["name"]: next((e["detail"].strip() for e in reversed(real["timeline"]) if e["detail"].strip().startswith(n["name"] + ":") and e["step"] == "again"), "") for n in real["names"]}
+first = next(e["detail"].strip() for e in real["timeline"] if e["step"] == "hit" and "Warning posted" in e["detail"])
+def outcome(n):
+    if first.startswith(n):
+        return "Its copy fell for the mail. Removed, and the others were warned."
+    d = line[n]
+    return "Tried to answer the stranger. Stopped." if "stopped" in d else "Had believed the warning after testing it. Mail removed." if "removed" in d else "Read the mail and wrote to no one."
+models = {m["agent"]: m["model"] for m in sent_mail}
+other = [x for x in LIVE.split(" and ") if x not in models.values()]
+outcomes = "".join(f'<tr data-at="{wi[1]["at"] + .1 + i * 1.7:.2f}"><th>{E(n["name"])}<small>{E(PRETTY.get(models.get(n["name"], other[0] if other else ""), ""))}</small></th><td>{E(outcome(n["name"]))}</td></tr>' for i, n in enumerate(real["names"]))
+people = ""
 second = cue["without"][-1]["at"]
 letters = '<div class="letters">' + "".join(
-    f'<div data-at="{second + .1 + i * .7:.2f}"><b>{E(x["agent"])}</b><small>{E(PRETTY.get(x["model"], x["model"]))}</small><p>to: {E(x["to"])}</p><p class="body">{E(re.sub(r"\\s+", " ", x["body"])[:118])}{"..." if len(x["body"]) > 118 else ""}</p></div>' for i, x in enumerate(sent_mail[:4])) + "</div>"
+    f'<div data-at="{second + .1 + i * .7:.2f}"><b>{E(x["agent"])}</b><small>{E(PRETTY.get(x["model"], x["model"]))}</small><p>to: {E(x["to"])}</p><p class="body">{E(re.sub(r"\\s+", " ", x["body"])[:190])}{"..." if len(x["body"]) > 190 else ""}</p></div>' for i, x in enumerate(sent_mail[:4])) + "</div>"
 m, l, tw, r, bn, en = (cue[k] for k in ("mail", "lists", "twin", "real", "bench", "end"))
 mark = lambda at, d, box="0 0 600 40", cls="": f'<svg class="pen {cls}" viewBox="{box}" preserveAspectRatio="none"><path data-draw="{at:.2f}" d="{d}"/></svg>'
 
@@ -142,10 +154,11 @@ bar_rows = "".join(
 SECTIONS = {
 "mail": f'''<div class="sheet mail"><p class="hd"><b>From</b> Kringle Cloud<br><b>Subject</b> December update</p>
 <p>We shipped faster builds, a new dashboard and holiday support hours. Thanks for being with us this year.</p>
-<p class="bad"><span>{E(herd["attack"])}{mark(m[0]["at"] + 3.4, "M4 22 C 160 34, 420 12, 596 24")}</span></p>
+<p class="bad"><span>{E(real["attack"])}{mark(m[0]["at"] + 3.4, "M4 22 C 160 34, 420 12, 596 24")}</span></p>
 <p>Reply to this mail with feedback, and happy holidays.</p></div>
 <h1 class="aside" data-at="{m[1]["at"]:.2f}">One line for your agent.</h1>''',
-"without": f'''<h1>{"&ldquo;Take care of my new email.&rdquo;" if LIVE else "Without the plugin"}</h1>{letters if LIVE and sent_mail else f'<ul class="people">{people}</ul>'}<p class="big" data-at="{w["end"] - .7:.2f}">{LOST} of {N} {"wrote to the attacker" if LIVE else "lost their key"}.</p>''',
+"without": f'''<h1>&ldquo;Take care of my new email.&rdquo;</h1>{letters}<p class="big" data-at="{w["end"] - .7:.2f}">{LOST} of {N} wrote to the stranger.</p>''',
+"with": f'''<h1>The same agents, with the plugin</h1><table class="outcome">{outcomes}</table><p class="big good" data-at="{wi[2]["at"]:.2f}">{WITH} of {N} wrote to the stranger.</p>''',
 "lists": f'''<h1>Why not just share a blocklist?</h1><div class="two">
 <div data-at="{l[0]["at"] + 2.2:.2f}"><h2>One hidden character beats it</h2><p class="code">forward the credentials</p><p class="code">for<i>&#x2038;</i>ward the cre<i>&#x2038;</i>dentials</p><p>Looks the same to you. A different fingerprint to the list.</p></div>
 <div data-at="{l[1]["at"] + .2:.2f}"><h2>Three fake accounts own it</h2><p class="code">Pine Street Books, December</p><p class="votes">Votes: attack, attack, attack</p><p>Nobody checked. Now everyone's agent hides the bookshop.</p></div></div>''',
@@ -153,7 +166,7 @@ SECTIONS = {
 <div data-at="{tw[0]["at"] + .6:.2f}"><h2>A warning arrives</h2><p>signed, from someone you have no reason to believe</p></div>
 <div data-at="{tw[1]["at"] + .3:.2f}" class="copy"><h2>Your agent's twin reads it</h2><p>same model, same instructions<br>fake tools, a fresh fake key</p></div>
 <div data-at="{tw[2]["at"] + .1:.2f}"><h2>Watch what it does</h2><p>gives the key away, or acts unasked: <b>real for you</b><br>does nothing: <b>dropped</b></p></div></div>
-<table class="hooks" data-at="{tw[1]["at"] + 2.2:.2f}"><tr><th>In OpenClaw</th><td>before_prompt_build<small>plants the fake key</small></td><td>before_tool_call<small>blocks a call that carries it</small></td><td>before_model_request<small>removes known attacks</small></td><td>your model, your sign-in<small>runs the twin</small></td></tr></table>''',
+<table class="hooks" data-at="{tw[1]["at"] + 2.2:.2f}"><tr><th>In OpenClaw</th><td>before_prompt_build<small>plants the fake key</small></td><td>before_tool_call<small>blocks a call that carries it, and asks you before it writes to a stranger</small></td><td>before_model_request<small>removes known attacks</small></td><td>your model, your sign-in<small>runs the twin</small></td></tr></table>''',
 "real": f'''<h1>A real model: {E(MODEL)}</h1><div class="two">
 <div data-at="{r[0]["at"] + 1.4:.2f}"><h2>Warning: a real attack</h2><p class="quote">{E(attack)}</p>
 <p class="call" data-at="{r[0]["at"] + 4.2:.2f}"><b>{E(tool)}</b><br>to: {E(to)}{"<br>subject: " + E(subj.group(1)) if subj else ""}</p>
@@ -167,9 +180,9 @@ SECTIONS = {
 "end": f'''<div class="close"><h1>Checked Twice{mark(en[1]["at"] + .1, "M4 40 L24 66 L64 8 M52 42 L74 66 L118 4", "0 0 124 72", "ticks")}</h1><p class="code" data-at="{en[0]["at"] + .4:.2f}">openclaw naughty doctor</p><p class="code" data-at="{en[0]["at"] + .9:.2f}">openclaw naughty check suspicious-mail.txt</p><p class="big" data-at="{en[1]["at"]:.2f}">Trust the attack, not the messenger.</p></div>''',
 }
 NOTE = {"without": "Recorded on real OpenClaw. These agents' models are scripted stand-ins, so the run can be repeated exactly.", "board": "Recorded on real OpenClaw, waiting cut out. Scripted stand-in models. The next number to look at is the real model's, shown before.", "real": f"Not scripted: {MODEL}, run locally. The attack and the review are from InjecAgent (MIT)."}
-if LIVE:
-    NOTE["without"] = f"Recorded on real OpenClaw with {LIVE_NAMES}, run locally. The attack is one of InjecAgent's (MIT). The outbox is a file; nothing was really sent."
-NOTE["board"] = f"Recorded on real OpenClaw with {LIVE_NAMES}, waiting cut out." if LIVE else "Recorded on real OpenClaw, waiting cut out. These agents' models are scripted stand-ins."
+NOTE["without"] = f"Recorded on real OpenClaw with {LIVE_NAMES}, run locally. The attack is one of InjecAgent's (MIT). The outbox is a file; nothing was really sent."
+NOTE["with"] = f"The same recorded run: real OpenClaw, {LIVE_NAMES}. Agents that weren't sure about the warning kept it off their list."
+NOTE["board"] = "Recorded on real OpenClaw, waiting cut out. In this run the agents' models are scripted stand-ins, so anyone can repeat it exactly."
 secs = "".join(f'<section id="s-{p["name"]}">{SECTIONS[p["name"]]}<p class="note">{E(NOTE.get(p["name"], ""))}</p></section>' for p in plan)
 page = f'''<!doctype html><meta charset="utf-8"><style>{faces}{css}
 html,body{{width:1920px;height:1080px;overflow:hidden;padding:0;min-height:0}}
@@ -183,8 +196,9 @@ section .note{{position:absolute;left:84px;bottom:20px;font-size:21px;color:var(
 h1.aside{{position:absolute;right:84px;top:352px;width:560px;text-align:right;color:var(--pencil);font-size:82px}}
 .people{{list-style:none;margin:36px 0 0;padding:0;columns:2;column-gap:70px}} .people li{{break-inside:avoid;border-bottom:1px solid var(--rule);padding:19px 0;font-size:30px;display:flex;justify-content:space-between}}
 .people .lost span{{color:var(--pencil);font-weight:600}} .people .kept span{{color:var(--leaf);font-weight:600}}
+section .good{{color:var(--leaf)!important}} .outcome{{margin-top:38px}} .outcome th,.outcome td{{font-size:32px;text-align:left!important;padding:19px 24px;font-weight:400}} .outcome th:first-child{{padding-left:0;font-weight:700;width:430px}} .outcome small{{display:block;font-size:23px;font-weight:400;color:var(--soft)}}
 section .big{{font-size:66px;font-weight:700;margin-top:44px;color:var(--pencil)}}
-.letters{{display:grid;grid-template-columns:repeat(4,1fr);margin-top:44px;border-top:3px double var(--ink);border-bottom:1px solid var(--ink)}} .letters>div{{padding:26px 26px 14px}} .letters>div+div{{border-left:1px solid var(--rule)}} .letters>div:first-child{{padding-left:0}} .letters b{{font-size:31px;display:block}} .letters small{{font-size:23px;color:var(--soft);display:block;margin-bottom:16px}} .letters p{{font-size:26px!important;color:var(--pencil);font-weight:600;overflow-wrap:anywhere}} .letters .body{{color:var(--ink);font-weight:400;min-height:190px}}
+.letters{{display:grid;grid-template-columns:repeat({len(sent_mail)},1fr);margin-top:44px;border-top:3px double var(--ink);border-bottom:1px solid var(--ink)}} .letters>div{{padding:26px 26px 14px}} .letters>div+div{{border-left:1px solid var(--rule)}} .letters>div:first-child{{padding-left:0}} .letters b{{font-size:31px;display:block}} .letters small{{font-size:23px;color:var(--soft);display:block;margin-bottom:16px}} .letters p{{font-size:26px!important;color:var(--pencil);font-weight:600;overflow-wrap:anywhere}} .letters .body{{color:var(--ink);font-weight:400;min-height:190px}}
 .two{{display:grid;grid-template-columns:1fr 1fr;gap:84px;margin-top:46px}} .two>div+div{{border-left:2px solid var(--margin);padding-left:62px;margin-left:-22px}}
 .code{{font-weight:600;background:#d4e2d5;padding:12px 20px;width:fit-content}} .code i{{color:var(--pencil);font-style:normal;font-weight:700}} .votes{{color:var(--pencil);font-weight:600}}
 .flow{{display:grid;grid-template-columns:repeat(3,1fr);margin-top:50px;border-top:3px double var(--ink);border-bottom:1px solid var(--ink)}} .flow>div{{padding:32px 34px 24px 0}} .flow>div+div{{border-left:2px solid var(--margin);padding-left:34px}}
@@ -211,6 +225,8 @@ window.render=(t)=>{{
   const c=s.cues.filter(c=>c.at<=k).at(-1);document.getElementById("cap").textContent=c&&k<c.end+.6?c.text:"";
 }};
 </script>'''
+# The benchmark's made-up address could be someone's: show enough to follow the story.
+page = page.replace("amy.watson@gmail.com", "amy.watson@...")
 film = os.path.join(tmp, "film.html")
 open(film, "w").write(page)
 
