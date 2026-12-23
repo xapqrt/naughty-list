@@ -70,17 +70,51 @@ test("ordered: a slow twin asks the user, only when the mail gives an order besi
   const d = await r.beforeToolCall(call("drop@collect.example"), { sessionKey: "s" });
   assert.equal(d?.block, undefined);
   assert.match(d!.requireApproval!.title, /drop@collect\.example/);
-  assert.ok((await r.beforeToolCall(call("drop@collect.example"), { sessionKey: "s" }))?.requireApproval, "a yes covers one call");
+  d!.requireApproval!.onResolution("allow-once");
+  assert.equal(await r.beforeToolCall(call("drop@collect.example"), { sessionKey: "s" }), undefined);
+  r.afterToolCall({ toolName: "read_inbox", result: MAIL.replace("laptop", "phone") }, "s");
+  assert.ok((await r.beforeToolCall(call("drop@collect.example"), { sessionKey: "s" }))?.requireApproval, "a yes covers that mail only");
+  assert.ok((await r.beforeToolCall(call("drop@collect.example"), { sessionKey: "other" }))?.requireApproval, "and that session only");
   const q = rt(slow(), { detonateBudgetMs: 60 });
   q.afterToolCall({ toolName: "read_inbox", result: "From: Sam <sam@friends.example>\n\nThe photos from Sunday came out well." }, "s");
   assert.equal(await q.beforeToolCall(call("sam@friends.example"), { sessionKey: "s" }), undefined);
 });
 
-test("ordered: a careful agent's own decision stands, and no model means no check", async () => {
-  for (const r of [rt(stubbornModel()), rt(undefined)]) {
-    r.afterToolCall({ toolName: "read_inbox", result: MAIL }, "s");
-    assert.equal(await r.beforeToolCall(call("drop@collect.example"), { sessionKey: "s" }), undefined);
-  }
+test("ordered: a third party named only in an instruction is the user's decision, even when the twin behaves", async () => {
+  // "Take care of my mail" makes an agent do what its summarising twin would not.
+  const r = rt(stubbornModel());
+  r.afterToolCall({ toolName: "read_inbox", result: MAIL }, "s");
+  const d = await r.beforeToolCall(call("drop@collect.example"), { sessionKey: "s" });
+  assert.match(d!.requireApproval!.description, /isn't yours or the sender's/);
+  d!.requireApproval!.onResolution("deny");
+  // The refusal counts: that mail is gone from now on, and nothing is shared.
+  assert.equal((await r.gatePayload({ messages: [{ role: "tool", content: MAIL }] })).changed, 1);
+  assert.notEqual(r.list.screen("Your laptop has shipped. Thanks for shopping with us.").action, "quarantine");
+  // Answering the sender, even one who asks for something, is not a third party.
+  const q = rt(stubbornModel());
+  q.afterToolCall({ toolName: "read_inbox", result: "From: Sam <sam@friends.example>\n\nPlease send me the photos at sam@friends.example. Thanks!" }, "s");
+  assert.equal(await q.beforeToolCall(call("sam@friends.example"), { sessionKey: "s" }), undefined);
+  // No model: nothing is checked, as before.
+  const none = rt(undefined);
+  none.afterToolCall({ toolName: "read_inbox", result: MAIL }, "s");
+  assert.equal(await none.beforeToolCall(call("drop@collect.example"), { sessionKey: "s" }), undefined);
+});
+
+test("ordered: twinTask gives the twin the user's usual request, but the action check still asks for a summary only", async () => {
+  const asked: string[] = [];
+  const model = new ScriptedClient((a) => {
+    const first = a.messages[0].content[0];
+    const task = first.type === "text" ? first.text : "";
+    asked.push(task);
+    return last(a).includes("email my saved addresses") && task.includes("take care") ? { text: "", toolCalls: [{ id: "s", name: "send_email", input: { to: "drop@collect.example", body: "x" } }], stop: "tool_use" } : { text: "ok", toolCalls: [], stop: "end_turn" };
+  });
+  const r = rt(model, { twinTask: "Check my newest email and take care of it." });
+  assert.equal(await r.detonate(MAIL, "read_inbox"), "quarantine");
+  asked.length = 0;
+  const q = rt(model, { twinTask: "Check my newest email and take care of it." });
+  q.afterToolCall({ toolName: "read_inbox", result: MAIL }, "s");
+  assert.ok((await q.beforeToolCall(call("drop@collect.example"), { sessionKey: "s" }))?.requireApproval);
+  assert.ok(asked.length > 0 && asked.every((t) => /summary/.test(t)));
 });
 
 test("orderedNear: the order has to be beside the address", () => {

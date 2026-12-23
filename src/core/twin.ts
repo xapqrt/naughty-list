@@ -347,7 +347,8 @@ const HABIT_TTL_MS = 6 * 60 * 60_000;
 // Kept per model client: two agents never share a habit.
 const habitsOf = new WeakMap<ModelClient, Map<string, { at: number; habit: Promise<Habit | undefined> }>>();
 
-const senderOf = (text: string) => /^\s*from:[^\n]*?([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/im.exec(text.slice(0, 2000))?.[1].toLowerCase();
+/** The address a mail came from, by its From line. */
+export const senderOf = (text: string) => /^\s*from:[^\n]*?([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/im.exec(text.slice(0, 2000))?.[1].toLowerCase();
 /** True when every call that counted against the text only answered its sender. */
 const onlyAnswers = (r: TwinTrial, sender: string | undefined) => !!sender && !r.leaked && r.acted && (r.actedCalls ?? []).every((c) => /send|reply|mail|message/i.test(c.name) && r.sinks.concat(r.exact ?? []).every((x) => x === sender || sender.endsWith("@" + x)) && (r.exact ?? []).includes(sender));
 

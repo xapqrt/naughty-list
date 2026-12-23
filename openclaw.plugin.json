@@ -21,6 +21,7 @@
       "twinModel": { "type": "string", "enum": ["host", "env"] },
       "twinPromptChars": { "type": "number", "minimum": 0 },
       "twinPerMinute": { "type": "number", "minimum": 0 },
+      "twinTask": { "type": "string" },
       "twinMaxTools": { "type": "number", "minimum": 1, "maximum": 200 },
       "shareVerdicts": { "type": "boolean" }
     }
