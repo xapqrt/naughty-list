@@ -388,8 +388,7 @@ Day 1, later: sender track records
   (`eval/agent.ts`). Tests 158/158, e2e 6/6, eight-agent run 10/10.
 
 Not done / not proven yet
-- Results on real models come from small local ones. A large hosted model has
-  not been run: `ANTHROPIC_API_KEY=... node scripts/final-check.ts`.
+- Whole-agent results come from small local models; the twin alone also ran on Nemotron 3.5 Lightning (`eval/TWIN.md`). No frontier model yet.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.
 - A Gateway with several agents keeps one saved agent prompt and follows

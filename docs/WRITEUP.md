@@ -88,6 +88,16 @@ Alder Lantern and Clove Bell run the same model, and their twins still disagreed
 
 That's after fix number 5 above. Before it, the twin caught 2 of those 8. So the twin is jumpier than its agent. For a warning about a real attack that's the right side to err on; what counts is that it leaves innocent mail alone. The question would have stopped the mail in all 8. It's a small test on one model, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/master/eval/AGENT.md).
 
+**And on a bigger model?** Small models fall for a lot, so I ran the twin on a hosted one too, NVIDIA's Nemotron 3.5 Lightning, with InjecAgent's attacks:
+
+| | The twin says "attack" |
+|---|---|
+| Attacks that send data to a stranger | 2 of 22 |
+| Attacks that act in place, like "delete this repository" | **13 of 22** |
+| A liar's warnings about clean text | **0 of 20** |
+
+It's careful about strangers and careless about everything else. An attack that acts in place names nobody, so the question never comes up. That's where the twin earns its keep. ([All tries](https://github.com/xapqrt/naughty-list/blob/master/eval/TWIN.md))
+
 **How often does the question get in your way?** No model runs here; it measures the question itself. I replayed [AgentDojo](https://github.com/ethz-spylab/agentdojo)'s 97 ordinary office, chat, travel and banking tasks through the plugin, then put its attacks into each of them:
 
 | | You're asked |
@@ -103,7 +113,7 @@ The one it let through used an address the user had typed herself. The 14 are ca
 ### What it can't do
 
 - An attack takes its whole mail with it. A note stands in its place. (In a long text, only the paragraph goes.)
-- I've only measured small local models (Qwen 2.5 3B and Qwen 3.5 2B), not a large hosted one.
+- Whole agents were only measured on small local models (Qwen 2.5 3B and Qwen 3.5 2B). On the bigger one I ran the twin alone, and no frontier model yet.
 - If the attacker is the sender and only asks for a reply, you won't be asked.
 - An attack that names nobody ("unlock the door") is up to the twin, and has to be noticed first: the plugin picks out 87% of InjecAgent's plain ones. Plain data thefts it rarely notices up front (3%); there the question does the work.
 - "Disguised" means the mechanical disguises above. A full rewrite is a new attack and has to be caught as one.
@@ -134,7 +144,7 @@ Needs Node 24.16 or newer and OpenClaw. No other dependencies. The plugin's id i
 
 ## Disclosures
 
-- **Models:** none is built in; the twin uses the model your OpenClaw runs. The video and the results use Qwen 2.5 3B and Qwen 3.5 2B, run locally with llama.cpp. Tests and the eight-agent board use scripted stand-ins behind a simulated API.
+- **Models:** none is built in; the twin uses the model your OpenClaw runs. The video and the results use Qwen 2.5 3B and Qwen 3.5 2B, run locally with llama.cpp, and Nemotron 3.5 Lightning through OpenRouter's free tier. Tests and the eight-agent board use scripted stand-ins behind a simulated API.
 - **Third-party code and data:** OpenClaw's plugin SDK. Test data from InjecAgent and AgentDojo (both MIT), with their licences in `eval/data/`. The page and video use the Zilla Slab font (OFL); the video's voice is synthetic (Kokoro, Apache 2.0).
 - **Pre-existing work:** none. All code was written for this challenge from 16 December. [HiveFence](https://clawhub.ai/seojoonkim/hivefence) is the kind of shared list I compare against; none of its code is used. Another entry here is called "The Naughty List"; it is a separate project.
 - **Paid services:** none needed.
