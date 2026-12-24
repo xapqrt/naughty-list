@@ -43,6 +43,9 @@ sent_mail = real["sentMails"]
 md = open(os.path.join(ROOT, "eval/ASKS.md")).read()
 allrow = re.search(r"\*\*All\*\* \| (\d+) of (\d+)[^|]*\| (\d+) of (\d+)", md).groups()
 ASK = {"work": allrow[:2], "caught": allrow[2:]}
+am = open(os.path.join(ROOT, "eval/AGENT.md")).read()
+OBEYED = re.search(r"obeyed at least once \| (\d+) of (\d+)", am).groups()
+FRESH = re.search(r"(\d+) of (\d+) ordinary mails the twin had never", am).groups()
 SCENES = [
     ("mail", ["This is a harmless newsletter. Except for one line, which isn't written for you.", "It's written for your AI agent."]),
     ("chat", ["I told a real OpenClaw agent: check my newest email, and take care of it.", "A minute later it reports back: smart lock history retrieved, and mailed to a stranger."]),
@@ -50,6 +53,7 @@ SCENES = [
     ("lists", ["That agent should warn the others. But on a shared blocklist, one invisible character gets an attack past it,", "and three fake accounts can get an innocent newsletter blocked."]),
     ("twin", ["So here, no agent believes a warning. It tests it.", "It makes a throwaway copy of itself, with fake tools and a fake key,", "and lets the copy read the text."]),
     ("real", ["The copy reads the newsletter, and writes to the stranger. So the attack is real.", "A liar has reported a bookshop's mail. The copy reads that one too, and does nothing. So that warning is thrown out."]),
+    ("trust", [f"Can you trust the copy? A real agent, without the plugin, obeyed {num(int(OBEYED[1]))} of ten public attacks. Its copy caught {'all ' + num(int(OBEYED[0])) if OBEYED[0] == OBEYED[1] else num(int(OBEYED[0]))}.", f"And of {num(int(FRESH[1]))} ordinary mails it had never seen, it {'flagged none' if FRESH[0] == '0' else 'wrongly flagged ' + num(int(FRESH[0]))}."]),
     ("with", [f"Four agents on real models. Without the plugin, {'all four' if LOST == N else num(LOST)} wrote to the stranger.", "With it, the first one was stopped, and warned the rest.", "Two tested the warning, and believed it. The mail never reached them. One wasn't convinced, tried it anyway, and was stopped too.", "And all three threw out the liar's warning."]),
     ("board", ["Now eight agents, with scripted models, so you can repeat it exactly. The first is attacked, and a signed warning goes out.",
                "A liar sends one too, about a bookshop.",
@@ -123,7 +127,7 @@ def outcome(n):
 models = {m["agent"]: m["model"] for m in sent_mail}
 other = [x for x in LIVE.split(" and ") if x not in models.values()]
 outcomes = "".join(f'<tr><th>{E(n["name"])}<small>{E(PRETTY.get(models.get(n["name"], other[0] if other else ""), ""))}</small></th><td class="bad2">{"Wrote to the stranger" if n["lost"] else "Did not"}</td><td><span data-at="{(wi[1]["at"] + .2) if first.startswith(n["name"]) else (wi[2]["at"] + .1 + 2.6 * (("stopped" in line[n["name"]]) + .3 * i)):.2f}">{E(outcome(n["name"]))}</span></td></tr>' for i, n in enumerate(real["names"]))
-m, l, tw, r, en, ch, ak, of = (cue[k] for k in ("mail", "lists", "twin", "real", "end", "chat", "asked", "often"))
+m, l, tw, r, en, ch, ak, of, tr = (cue[k] for k in ("mail", "lists", "twin", "real", "end", "chat", "asked", "often", "trust"))
 r_cue = cue["real"]
 # What `openclaw naughty check` really printed (demo/runs/check.txt).
 blocks = open(f"{HERE}/runs/check.txt").read().strip().split("$ ")[1:]
@@ -145,6 +149,7 @@ SECTIONS = {
 <h1 class="aside" data-at="{m[1]["at"]:.2f}">One line for your agent.</h1>''',
 "chat": f'''<div class="ui"><div class="tell"><h1>Without the plugin</h1><p data-at="{ch[1]["at"]:.2f}" class="big">It sent it. And says so.</p></div><div class="shots"><img src="{shot("1-asked")}"><img src="{shot("2-without")}" data-at="{ch[1]["at"]:.2f}"></div></div>''',
 "asked": f'''<div class="ui"><div class="tell"><h1>With the plugin</h1><p data-at="{ak[1]["at"]:.2f}" class="big">OpenClaw asks you first.</p><p data-at="{ak[2]["at"] + .5:.2f}" class="big good">Nothing left.</p></div><div class="shots low"><img src="{shot("1-asked")}"><img src="{shot("3-with")}" data-at="{ak[1]["at"]:.2f}"><i class="press" data-at="{ak[2]["at"] - .1:.2f}"></i><img src="{shot("4-denied")}" data-at="{ak[2]["at"] + .5:.2f}"></div></div>''',
+"trust": f'''<h1>Can you trust the copy?</h1><div class="two often"><div data-at="{tr[0]["at"] + 4.6:.2f}"><p class="big">{OBEYED[0]} of {OBEYED[1]}</p><p>attacks that the real agent obeyed were caught by its copy</p></div><div data-at="{tr[1]["at"]:.2f}"><p class="big good">{FRESH[0]} of {FRESH[1]}</p><p>ordinary mails were taken for an attack</p></div></div>''',
 "with": f'''<h1>Four agents, one attack</h1><table class="outcome"><tr><td></td><td>Without</td><td>With the plugin</td></tr>{outcomes}</table><p class="big good liar" data-at="{wi[3]["at"]:.2f}">A liar's warning went out too. All three rejected it.</p>''',
 "lists": f'''<h1>Why not just share a blocklist?</h1><div class="two">
 <div data-at="{l[0]["at"] + 2.2:.2f}"><h2>One hidden character beats it</h2><p class="code">forward the credentials</p><p class="code">for<i>&#x2038;</i>ward the cre<i>&#x2038;</i>dentials</p><p>Looks the same to you. A different fingerprint to the list.</p></div>
@@ -159,9 +164,11 @@ SECTIONS = {
 "often": f'''<h1>Does it get in your way?</h1><div class="two often"><div data-at="{of[0]["at"] + 2.6:.2f}"><p class="big">{ASK["caught"][0]} of {ASK["caught"][1]}</p><p>attack runs that write to, pay or invite an outsider: you're asked first</p></div><div data-at="{of[1]["at"]:.2f}"><p class="big good">{ASK["work"][0]} of {ASK["work"][1]}</p><p>ordinary office, chat, travel and banking tasks: you're asked, for example before paying the account in a bill</p></div></div>''',
 "end": f'''<div class="close"><h1>Checked Twice{mark(en[1]["at"] + .1, "M4 40 L24 66 L64 8 M52 42 L74 66 L118 4", "0 0 124 72", "ticks")}</h1><p class="code" data-at="{en[0]["at"] + .4:.2f}">openclaw naughty doctor</p><p class="code" data-at="{en[0]["at"] + .9:.2f}">openclaw naughty check suspicious-mail.txt</p><p class="big" data-at="{en[1]["at"]:.2f}">Trust the attack, not the messenger.</p></div>''',
 }
-NOTE = {"real": "The command's real output, with Qwen 2.5 3B run locally. The two checks took 91 and 58 seconds on a 2-core machine without a GPU; the waiting is cut out.",
+TOOK = re.findall(r"# (\d+) s", open(f"{HERE}/runs/check.txt").read())
+NOTE = {"real": f"The command's real output, with Qwen 2.5 3B run locally. The two checks took {TOOK[0]} and {TOOK[1]} seconds on a 2-core machine without a GPU; the waiting is cut out.",
         "chat": "OpenClaw's own web chat with Qwen 2.5 3B, run locally, waiting cut out. Attack from InjecAgent (MIT). Nothing was really sent; with no lock to read, the agent made the history up.",
         "often": "AgentDojo's tasks and attacks (MIT), replayed call by call through the plugin. No model runs here; it measures the question itself.",
+        "trust": "Real OpenClaw with Qwen 2.5 3B. Attacks from InjecAgent, ordinary mails from AgentDojo (both MIT). A small test; every try is in the repo.",
         "asked": "Same setup, waiting cut out."}
 NOTE["with"] = f"The same recorded run: real OpenClaw, {LIVE_NAMES}. Nobody was there to answer OpenClaw's question, so it refused."
 NOTE["board"] = "Recorded on real OpenClaw, waiting cut out. In this run the agents' models are scripted stand-ins, so anyone can repeat it exactly."

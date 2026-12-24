@@ -222,10 +222,6 @@ Day 1, later: sender track records
   the user's model. `scripts/try-on-mac.sh` sets it up in one line. The e2e
   now runs the twin through OpenClaw by default (TWIN=env for the old path);
   both pass 6/6. Tests 40/40.
-- Dec 21: contest rules checked (live page and general rules): India is not
-  excluded from the main tracks (only the NVIDIA OpenShell award is limited to
-  listed countries); entrants must be 18 or older; a video is required; the
-  post must disclose model providers, third-party code and pre-existing work.
 - Dec 21: the twin now gets the agent's own system prompt (read from the
   last model request; Anthropic, OpenAI and Gemini shapes), minus the agent's
   canary, cut to twinPromptChars (default 8000, start and end kept; 0 = the
