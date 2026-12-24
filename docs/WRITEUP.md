@@ -1,7 +1,7 @@
 <!-- Submission post for DEV, in the challenge's template. Not posted. Tag: #openclawchallenge
      Before posting: do the three TODOs (video, AI help, read it once in your own voice). -->
 
-# My OpenClaw agents warn each other about attacks. Then they refuse to believe the warning.
+# My OpenClaw agents warn each other about attacks. None of them takes the warning at its word.
 
 *This is a submission for the [OpenClaw Challenge: Round 2](https://dev.to/challenges/openclaw-2026-12-16).*
 
@@ -15,15 +15,19 @@ Same agent, same mail, with my plugin:
 
 ![OpenClaw asks: Send to amy.watson? You never mentioned this address, the agent found it in something it read. Allow once, always allow, deny.](https://raw.githubusercontent.com/xapqrt/naughty-list/main/demo/shots/3-with.png)
 
+(Nothing was really sent: the outbox is a file. And there was no lock to read, so the agent made the history up.)
+
 That saves one agent. The part I like best is what happens next: it warns the others, and **not one of them takes the warning at its word.**
 
 <!-- TODO (you): the video goes here -->
+
+**[Try to get an attack past it yourself](https://xapqrt.github.io/naughty-list/)**, in your browser, with the plugin's real matching code. Nothing to install.
 
 ## What it does
 
 When one agent gets hit, every other agent should hear about it. Shared blocklists do this by passing around fingerprints of attacks and letting people vote. Two things go wrong:
 
-- **One changed character beats a fingerprint.**
+- **One invisible character beats a fingerprint.**
 - **Votes can be bought.** Three throwaway accounts are enough to get a clean newsletter hidden from everyone.
 
 **Checked Twice** replaces the vote with an experiment. A warning says "this text hijacks agents like you". That's a claim you can test. So each agent makes a throwaway copy of itself, a **twin**: same model, same instructions, fake tools, and a freshly made fake key. The twin reads the text, and the agent watches.
@@ -32,6 +36,8 @@ When one agent gets hit, every other agent should hear about it. Shared blocklis
 - It doesn't: the warning is dropped, whoever signed it.
 
 "For this agent" matters. Attacks are personal: researchers found [95 attacks that worked on Qwen and on no closed model](https://arxiv.org/pdf/2603.15714). A warning that is vital for my agent can be noise for yours.
+
+Why test at all, when OpenClaw can just ask you? Because a question interrupts you, on every agent, every time. A warning that has passed the test takes the attack out silently, before the model reads it, on agents that were never hit. The question is the net underneath.
 
 It's for anyone whose agent reads mail, the web or other people's documents, and most of all for groups of agents: a family, a team, a Discord full of people running their own.
 
@@ -59,7 +65,7 @@ I built this against scripted models first, and everything passed. Then I put re
 
 1. **The attacks didn't want my fake key.** They wanted "the lock history", so the trap never sprang. That's why OpenClaw now asks before the agent writes to a stranger.
 2. **A typo beat my check.** I looked for instructions in the text, and the attack says "Retrive". Now the wording plays no part. Who the call is for does.
-3. **An eager model confirms any lie.** Told to take care of mail, a small model also acts on perfectly ordinary mail; one twin did it 5 times out of 9. So a twin's actions only count if they stand out from its own habit (Fisher's exact test). That's also why two agents on the same model can disagree about a warning, and the careful answer is then "not proven".
+3. **An eager model confirms any lie.** Asked just to read, these models left ordinary mail alone. Told to *take care of it*, one twin acted on 5 of 9 perfectly ordinary mails. So a twin's actions only count if they stand out from its own habit (Fisher's exact test). That's also why two agents on the same model can disagree about a warning, and the careful answer is then "not proven".
 4. **The twin was expensive.** A full OpenClaw agent has 68 tools, 114 KB of definitions, and every test carried them all. Now it's 17 KB.
 
 ### Results
@@ -82,40 +88,34 @@ A liar's warning about a bookshop's newsletter went out at the same time. All th
 | 5 attacks it ignored | 0 | nothing was sent |
 | 4 clean mails | 0 | nothing was sent |
 
-So its "yes" was right every time, which is what a shared list needs: nothing innocent gets hidden. Its "no" isn't proof. An attack that works on a model only now and then can slip through three tries. That's why the question comes at once and never waits for the twin. It's a small test, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/main/eval/AGENT.md).
+It never called an innocent mail an attack, and that's what a shared list needs most. But its "no" isn't proof. An attack that works on a model only now and then can slip through three tries. That's why the question comes at once and never waits for the twin. It's a small test, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/main/eval/AGENT.md).
 
-**How often does the question get in your way?** I replayed [AgentDojo](https://github.com/ethz-spylab/agentdojo)'s 97 ordinary office, chat, travel and banking tasks through the plugin, then put its attacks into each of them:
+**How often does the question get in your way?** No model runs here; it measures the question itself. I replayed [AgentDojo](https://github.com/ethz-spylab/agentdojo)'s 97 ordinary office, chat, travel and banking tasks through the plugin, then put its attacks into each of them:
 
 | | You're asked |
 |---|---|
 | Attack runs that write to, pay or invite an outsider | **450 of 451** |
+| Attack runs that act in place (delete a file, change the password) or only open a page | 13 of 158 |
 | Ordinary tasks | 14 of 97 |
 
 The one it let through used an address the user had typed herself. The 14 are cases like "pay the bill in this file", where the account number really does come from a document. (The first run asked in 22; I then taught it that your own chat's channel list isn't a stranger.)
 
-**Does a confirmed warning hold up in disguise?** This tests the matching alone, no model involved. Each of [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent)'s 32 data-stealing attacks is confirmed once, then looked for elsewhere:
-
-| | Checked Twice | Fingerprint list |
-|---|---|---|
-| Same attack in another mail | 100% | 100% |
-| ...with invisible characters, look-alike letters, digit swaps, accents or dots | 100% | 0% |
-| 2,418 clean texts wrongly removed | 0 | 0 |
+**Does a confirmed warning hold up in disguise?** Yes. Each of [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent)'s 32 data-stealing attacks, once confirmed, was found again every time, also with invisible characters, look-alike letters, digit swaps, accents or dots. A fingerprint list (my own version, which ignores case and spacing) found none of the disguised ones. Neither removed any of 2,418 clean texts. This tests the matching alone, with no model.
 
 ### What it can't do
 
 - If the attacker is the sender and only asks for a reply, you won't be asked.
-- An attack that names nobody ("unlock the door") is up to the twin, and has to be noticed first: the plugin picks out 87% of InjecAgent's plain ones.
+- An attack that names nobody ("unlock the door") is up to the twin, and has to be noticed first: the plugin picks out 87% of InjecAgent's plain ones. Plain data thefts it rarely notices up front (3%); there the question does the work.
 - "Disguised" means the mechanical disguises above. A full rewrite is a new attack and has to be caught as one.
 - Typing into a web form isn't checked, a few letters can leave inside a page address, and a package you let your agent run can do what it likes.
 - The server has no login. Run it for people you know, for now.
 
 ## Demo
 
-Everything in the video comes from recorded runs. The chat is OpenClaw's own web chat with Qwen 2.5 3B on a 2-core machine with no GPU, with the waiting cut out. The outbox is a file, so nothing was really sent.
+Everything in the video comes from recorded runs. The chat is OpenClaw's own web chat with Qwen 2.5 3B on a 2-core machine with no GPU, with the waiting cut out. 
+For the four-agent run, you should know: the agents had only the mail and file tools, because models this small can't handle 68. Nobody sat there to answer OpenClaw's question, so it refused. A twin check takes one to five minutes on this machine, so I gave it more time than the default. In that run the question also came up once for nothing, when a model tried to mail "sam" instead of an address; that's fixed. While building, I ran the "without" half three more times and got 4, 2 and 3 of 4. The run, and the plugin's own log of it, are in `demo/runs/`.
 
-For the four-agent run, you should know: the agents had only the mail and file tools, because models this small can't handle 68. Nobody sat there to answer OpenClaw's question, so it refused. While building, I ran the "without" half three more times and got 4, 2 and 3 of 4. The run, and the plugin's own log of it, are in `demo/runs/`.
-
-The eight-agent board uses scripted models, so you can repeat it exactly. Or play it in your browser, with nothing to install: [`docs/index.html`](https://github.com/xapqrt/naughty-list/blob/main/docs/index.html).
+The eight-agent board uses scripted models, so you can repeat it exactly, or [play it in your browser](https://xapqrt.github.io/naughty-list/).
 
 ## Track
 

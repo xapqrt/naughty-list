@@ -12,7 +12,7 @@ sight from then on, also when it is disguised with invisible characters or
 look-alike letters. If not, the warning is dropped, whoever
 signed it.
 
-- Watch a recorded run, then try to get an attack past it yourself, in your browser: [`docs/index.html`](docs/index.html)
+- Watch a recorded run, then try to get an attack past it yourself, in your browser: [xapqrt.github.io/naughty-list](https://xapqrt.github.io/naughty-list/) (or open `docs/index.html`)
 - Try it on your own OpenClaw: `bash scripts/try-on-mac.sh`
 - Results: how often it asks you ([`eval/ASKS.md`](eval/ASKS.md)), whether the twin tells what the agent will do ([`eval/AGENT.md`](eval/AGENT.md)), what real twins confirm ([`eval/TWIN.md`](eval/TWIN.md)), matching: [`eval/RESULTS.md`](eval/RESULTS.md)
 

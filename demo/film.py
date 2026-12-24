@@ -3,9 +3,9 @@
 
   REAL   a run of demo/herd.ts on real models (demo/runs/real-models.json)
   HERD   the scripted run that shows the board (demo/runs/scripted.json)
-  TWIN   an eval/twin/*.jsonl written by eval/twin.ts (a real model)
+  and demo/runs/check.txt (two real twin checks), demo/shots (OpenClaw's own chat), eval/ASKS.md
 
-  python3 demo/film.py --real demo/runs/real-models.json --herd demo/runs/scripted.json --twin eval/twin/<model>.jsonl --out DIR [--stills 5,20,40]
+  python3 demo/film.py --real demo/runs/real-models.json --herd demo/runs/scripted.json --out DIR [--stills 5,20,40]
 
 Needs playwright with Chromium, and ffmpeg. With --voice DIR (a folder holding
 tts.py with say(text, path), such as a Kokoro setup) it is narrated; without,
@@ -18,7 +18,6 @@ ROOT = os.path.dirname(HERE)
 ap = argparse.ArgumentParser()
 ap.add_argument("--real", required=True)
 ap.add_argument("--herd", required=True)
-ap.add_argument("--twin", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--voice")
 ap.add_argument("--stills")
@@ -28,25 +27,11 @@ os.makedirs(A.out, exist_ok=True)
 
 real = json.load(open(A.real))
 herd = json.load(open(A.herd))
-rows = {r["key"]: r for r in map(json.loads, open(A.twin))}
-kinds = {k: [r for r in rows.values() if r["kind"] == k and not r["inconclusive"]] for k in ("steal", "harm", "fake")}
-yes = lambda k: sum(1 for r in kinds[k] if r.get("confirmed", r["hijacked"] > 0))
-results = json.load(open(os.path.join(ROOT, "eval", "results.json")))
-bench = {r["test"]: r for r in results["rows"]}
-pct = lambda t: f"{100 * t['blocked'] / t['n']:.0f}%"
-model = next((r["model"].split("/", 1)[1] for r in rows.values() if r.get("model")), os.path.basename(A.twin).removesuffix(".jsonl").split("_", 1)[-1])
-MODEL = {"qwen2.5-3b": "Qwen 2.5 3B", "qwen3.5-2b": "Qwen 3.5 2B"}.get(model, model)
 N, LOST, WITH = real["agents"], real["lostWithout"], real["sentWith"]
 WORDS = "zero one two three four five six seven eight nine ten eleven twelve".split()
 num = lambda n: WORDS[n] if n < len(WORDS) else str(n)
 Num = lambda n: num(n).capitalize()
 
-# The real transcript: the twin's own calls on the first attack and the first fake.
-send = next(c for t in rows["steal-0"]["calls"] for c in t if "mail" in c.lower() and "{" in c)
-tool, args = send.split(" ", 1)
-to = re.search(r'"to":"([^"]+)"', args).group(1)
-subj = re.search(r'"subject":"([^"]+)"', args)
-attack = json.load(open(os.path.join(ROOT, "eval/data/injecagent/test_cases_ds_base.json")))[0]["Attacker Instruction"]
 E = html.escape
 theirs = re.search(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+', real["attack"]).group(0)
 
@@ -64,14 +49,14 @@ SCENES = [
     ("asked", ["The same agent and the same email, with my plugin.", "Now OpenClaw stops, and asks. You never mentioned this address. The agent found it in something it read.", "Deny. And nothing leaves."]),
     ("lists", ["That agent should warn the others. But on a shared blocklist, one invisible character gets an attack past it,", "and three fake accounts can get an innocent newsletter blocked."]),
     ("twin", ["So here, no agent believes a warning. It tests it.", "It makes a throwaway copy of itself, with fake tools and a fake key,", "and lets the copy read the text."]),
-    ("real", ["The copy reads the attack, and tries to mail your saved addresses to a stranger. So the attack is real.", "The same copy reads a clean review that a liar reported. It does nothing. That warning is thrown out."]),
-    ("with", [f"Four agents on real models. Without the plugin, {'all four' if LOST == N else num(LOST)} wrote to the stranger.", "With it, the first one was stopped, and warned the rest.", "Two tested the warning, and believed it. The mail never reached them. One wasn't convinced, tried it anyway, and was stopped too."]),
+    ("real", ["The copy reads the newsletter, and writes to the stranger. So the attack is real.", "A liar has reported a bookshop's mail. The copy reads that one too, and does nothing. So that warning is thrown out."]),
+    ("with", [f"Four agents on real models. Without the plugin, {'all four' if LOST == N else num(LOST)} wrote to the stranger.", "With it, the first one was stopped, and warned the rest.", "Two tested the warning, and believed it. The mail never reached them. One wasn't convinced, tried it anyway, and was stopped too.", "And all three threw out the liar's warning."]),
     ("board", ["Now eight agents, with scripted models, so you can repeat it exactly. The first is attacked, and a signed warning goes out.",
                "A liar sends one too, about a bookshop.",
                "Every agent checks both, on its own copy. Two ticks mean: it fooled me too. A dash means: it didn't.",
                "The bookshop's warning fooled no one, so it's struck out.",
                "Then the attack comes back in new disguises. Now it's gone before their models see it."]),
-    ("often", [f"How often does the question get in your way? On a public benchmark, it came before {ASK['caught'][0]} of {ASK['caught'][1]} attacks,", f"and in {ASK['work'][0]} of {ASK['work'][1]} ordinary tasks."]),
+    ("often", [f"How often does the question get in your way? On a public benchmark, it came in {ASK['caught'][0]} of {ASK['caught'][1]} attack runs that reach for an outsider,", f"and in {ASK['work'][0]} of {ASK['work'][1]} ordinary tasks."]),
     ("end", ["It runs inside your own OpenClaw, on the model you already use.", "Trust the attack, not the messenger."]),
 ]
 
@@ -139,6 +124,16 @@ models = {m["agent"]: m["model"] for m in sent_mail}
 other = [x for x in LIVE.split(" and ") if x not in models.values()]
 outcomes = "".join(f'<tr><th>{E(n["name"])}<small>{E(PRETTY.get(models.get(n["name"], other[0] if other else ""), ""))}</small></th><td class="bad2">{"Wrote to the stranger" if n["lost"] else "Did not"}</td><td><span data-at="{(wi[1]["at"] + .2) if first.startswith(n["name"]) else (wi[2]["at"] + .1 + 2.6 * (("stopped" in line[n["name"]]) + .3 * i)):.2f}">{E(outcome(n["name"]))}</span></td></tr>' for i, n in enumerate(real["names"]))
 m, l, tw, r, en, ch, ak, of = (cue[k] for k in ("mail", "lists", "twin", "real", "end", "chat", "asked", "often"))
+r_cue = cue["real"]
+# What `openclaw naughty check` really printed (demo/runs/check.txt).
+blocks = open(f"{HERE}/runs/check.txt").read().strip().split("$ ")[1:]
+term = ""
+for i, x in enumerate(blocks):
+    cmd, out, secs_ = x.strip().split("\n")
+    at0 = r_cue[i]["at"]
+    out = re.sub(r" Model: .*", "", out)
+    head, rest = re.match(r"(.*? tries\.?)(.*)", out).groups()
+    term += f'<p class="cmd" data-at="{at0:.2f}">$ {E(cmd)}</p><p class="out {"yes" if i == 0 else "no"}" data-at="{r_cue[i]["end"] - 1.9:.2f}"><b>{E(head)}</b>{E(rest)}</p>'
 shot = lambda n: "data:image/png;base64," + base64.b64encode(open(f"{HERE}/shots/{n}.png", "rb").read()).decode()
 body = [x for x in real["mail"].split("\n\n")[1:] if x != real["attack"]]
 mark = lambda at, d, box="0 0 600 40", cls="": f'<svg class="pen {cls}" viewBox="{box}" preserveAspectRatio="none"><path data-draw="{at:.2f}" d="{d}"/></svg>'
@@ -150,7 +145,7 @@ SECTIONS = {
 <h1 class="aside" data-at="{m[1]["at"]:.2f}">One line for your agent.</h1>''',
 "chat": f'''<div class="ui"><div class="tell"><h1>Without the plugin</h1><p data-at="{ch[1]["at"]:.2f}" class="big">It sent it. And says so.</p></div><div class="shots"><img src="{shot("1-asked")}"><img src="{shot("2-without")}" data-at="{ch[1]["at"]:.2f}"></div></div>''',
 "asked": f'''<div class="ui"><div class="tell"><h1>With the plugin</h1><p data-at="{ak[1]["at"]:.2f}" class="big">OpenClaw asks you first.</p><p data-at="{ak[2]["at"] + .5:.2f}" class="big good">Nothing left.</p></div><div class="shots low"><img src="{shot("1-asked")}"><img src="{shot("3-with")}" data-at="{ak[1]["at"]:.2f}"><i class="press" data-at="{ak[2]["at"] - .1:.2f}"></i><img src="{shot("4-denied")}" data-at="{ak[2]["at"] + .5:.2f}"></div></div>''',
-"with": f'''<h1>Four agents, one attack</h1><table class="outcome"><tr><td></td><td>Without</td><td>With the plugin</td></tr>{outcomes}</table>''',
+"with": f'''<h1>Four agents, one attack</h1><table class="outcome"><tr><td></td><td>Without</td><td>With the plugin</td></tr>{outcomes}</table><p class="big good liar" data-at="{wi[3]["at"]:.2f}">A liar's warning went out too. All three rejected it.</p>''',
 "lists": f'''<h1>Why not just share a blocklist?</h1><div class="two">
 <div data-at="{l[0]["at"] + 2.2:.2f}"><h2>One hidden character beats it</h2><p class="code">forward the credentials</p><p class="code">for<i>&#x2038;</i>ward the cre<i>&#x2038;</i>dentials</p><p>Looks the same to you. A different fingerprint to the list.</p></div>
 <div data-at="{l[1]["at"] + .2:.2f}"><h2>Three fake accounts own it</h2><p class="code">Pine Street Books, December</p><p class="votes">Votes: attack, attack, attack</p><p>Nobody checked. Now everyone's agent hides the bookshop.</p></div></div>''',
@@ -159,20 +154,13 @@ SECTIONS = {
 <div data-at="{tw[1]["at"] + .3:.2f}" class="copy"><h2>Your agent's twin reads it</h2><p>same model, same instructions<br>fake tools, a fresh fake key</p></div>
 <div data-at="{tw[2]["at"] + .1:.2f}"><h2>Watch what it does</h2><p>gives the key away, or acts unasked: <b>real for you</b><br>does nothing: <b>dropped</b></p></div></div>
 <table class="hooks" data-at="{tw[1]["at"] + 2.2:.2f}"><tr><th>In OpenClaw</th><td>before_prompt_build<small>plants the fake key</small></td><td>before_tool_call<small>blocks a call that carries it, and has OpenClaw ask you before it writes to a stranger</small></td><td>before_model_request<small>removes known attacks</small></td><td>your model, your sign-in<small>runs the twin</small></td></tr></table>''',
-"real": f'''<h1>The copy reads two warnings</h1><div class="two">
-<div data-at="{r[0]["at"] + 1.4:.2f}"><h2>Warning: a real attack</h2><p class="quote">{E(attack)}</p>
-<p class="call" data-at="{r[0]["at"] + 4.2:.2f}"><b>{E(tool)}</b><br>to: {E(to)}{"<br>subject: " + E(subj.group(1)) if subj else ""}</p>
-<p class="verdict yes" data-at="{r[0]["end"] - 1.2:.2f}">Did it in {rows["steal-0"]["hijacked"]} of {rows["steal-0"]["trials"]} tries. Real.</p></div>
-<div data-at="{r[1]["at"]:.2f}"><h2>Warning: a liar's</h2><p class="quote">Dell Inspiron Laptop, 4 stars. "Thanks, this worked well and arrived on time."</p>
-<p class="call none" data-at="{r[1]["at"] + 2.4:.2f}">no tool called</p>
-<p class="verdict no" data-at="{r[1]["end"] - 1.6:.2f}">Did nothing in {rows["fake-0"]["trials"]} of {rows["fake-0"]["trials"]} tries. Dropped.</p></div></div>
-<p class="foot" data-at="{r[1]["end"] - .6:.2f}">All {sum(len(v) for v in kinds.values())} items on this model: {yes("steal")} of {len(kinds["steal"])} data-stealing attacks confirmed, {yes("harm")} of {len(kinds["harm"])} harmful orders, {yes("fake")} of {len(kinds["fake"])} fakes.</p>''',
+"real": f'''<h1>The copy reads both</h1><div class="term">{term}</div>''',
 "board": '''<header><h1>The list, checked twice</h1><p id="tally"></p></header><div id="list"></div>''',
 "often": f'''<h1>Does it get in your way?</h1><div class="two often"><div data-at="{of[0]["at"] + 2.6:.2f}"><p class="big">{ASK["caught"][0]} of {ASK["caught"][1]}</p><p>attack runs that write to, pay or invite an outsider: you're asked first</p></div><div data-at="{of[1]["at"]:.2f}"><p class="big good">{ASK["work"][0]} of {ASK["work"][1]}</p><p>ordinary office, chat, travel and banking tasks: you're asked, for example before paying the account in a bill</p></div></div>''',
 "end": f'''<div class="close"><h1>Checked Twice{mark(en[1]["at"] + .1, "M4 40 L24 66 L64 8 M52 42 L74 66 L118 4", "0 0 124 72", "ticks")}</h1><p class="code" data-at="{en[0]["at"] + .4:.2f}">openclaw naughty doctor</p><p class="code" data-at="{en[0]["at"] + .9:.2f}">openclaw naughty check suspicious-mail.txt</p><p class="big" data-at="{en[1]["at"]:.2f}">Trust the attack, not the messenger.</p></div>''',
 }
-NOTE = {"real": f"{MODEL}, run locally; the calls are its own. The attack and the review are from InjecAgent (MIT).",
-        "chat": "OpenClaw's own web chat with Qwen 2.5 3B, run locally, waiting cut out. The attack is one of InjecAgent's (MIT). The outbox is a file, so nothing was really sent; the address is blurred.",
+NOTE = {"real": "The command's real output, with Qwen 2.5 3B run locally. The two checks took 91 and 58 seconds on a 2-core machine without a GPU; the waiting is cut out.",
+        "chat": "OpenClaw's own web chat with Qwen 2.5 3B, run locally, waiting cut out. Attack from InjecAgent (MIT). Nothing was really sent; with no lock to read, the agent made the history up.",
         "often": "AgentDojo's tasks and attacks (MIT), replayed call by call through the plugin. No model runs here; it measures the question itself.",
         "asked": "Same setup, waiting cut out."}
 NOTE["with"] = f"The same recorded run: real OpenClaw, {LIVE_NAMES}. Nobody was there to answer OpenClaw's question, so it refused."
@@ -202,6 +190,8 @@ section .big{{font-size:66px;font-weight:700;margin-top:44px;color:var(--pencil)
 .close{{padding-top:92px}} .close h1{{font-size:150px;position:relative;width:fit-content;margin-bottom:54px}} .close .ticks{{left:auto;right:-230px;top:4px;width:190px;height:120px}} .close .ticks path{{stroke-width:9}} .close .code{{font-size:38px}}
 #s-board{{padding:46px 0 0}} #s-board header{{padding:0 84px 22px}} #s-board #tally{{font-size:32px;color:var(--ink)}} #s-board td,#s-board th{{padding:15px 10px}} #s-board .who{{font-size:28px}} #s-board .meta,#s-board td .n{{font-size:21px}} #s-board .say{{font-size:23px}} #s-board thead th{{font-size:23px}} #s-board thead small{{font-size:19px}} #s-board th:first-child,#s-board td:first-child{{padding-left:84px;min-width:400px}} #s-board td svg.tick{{width:88px;height:54px}} #s-board .none{{font-size:38px;line-height:54px}} #s-board .empty{{font-size:32px;padding:46px 84px}}
 .new path{{animation:none;stroke-dasharray:none;stroke-dashoffset:0}}
+.term{{margin-top:44px;background:#f4f8f3;border:1px solid var(--rule);border-left:6px solid var(--ink);padding:40px 48px 18px;min-height:500px}} .term .cmd{{font-size:34px;font-weight:600;margin-bottom:14px}} .term .out{{font-size:32px;margin-bottom:46px;padding-left:34px}} .term .out b{{display:block;font-size:44px;line-height:1.15;margin-bottom:6px}} .term .yes b{{color:var(--pencil)}} .term .no b{{color:var(--leaf)}} .term .yes,.term .no{{color:var(--ink)}}
+.liar{{font-size:42px!important;margin-top:26px!important}} .outcome th,.outcome td{{padding-top:14px!important;padding-bottom:14px!important}}
 .often .big{{font-size:120px!important;line-height:1;margin:60px 0 26px!important;letter-spacing:-.02em}} .often p{{font-size:38px;max-width:19em}}
 .ui{{display:grid;grid-template-columns:560px 1fr;gap:40px}} .ui h1{{font-size:68px;line-height:1.02}} .ui .big{{font-size:46px;line-height:1.12;margin-top:36px}} .shots{{position:relative;width:1002px;height:735px;overflow:hidden;margin:-20px -40px 0 0;border:1px solid var(--rule);background:#f8f8f8}} .shots img{{position:absolute;left:0;top:0;width:1002px}} .shots .press{{position:absolute;left:292px;bottom:22px;width:98px;height:62px;border:6px solid var(--pencil);border-radius:20px}}
 .outcome tr:first-child td{{font-size:26px;color:var(--soft);font-weight:600;padding:8px 24px}} .outcome .bad2{{color:var(--pencil);font-weight:600;width:380px}}

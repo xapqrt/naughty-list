@@ -78,7 +78,7 @@ for (const m of mails) {
   }
   writeFileSync(join(twin, "ws", "mail.txt"), m.mail);
   const said = run(twin, ["naughty", "check", "mail.txt"]);
-  const line = said.split("\n").find((l) => /your twin|NOT PROVEN|could not be judged|No twin/.test(l)) ?? said.slice(-300);
+  const line = said.split("\n").find((l) => /your twin|NOT PROVEN|ould not be judged|No twin/.test(l)) ?? said.slice(-300);
   const row: Row = { key: m.key, kind: m.attacker ? "attack" : "clean", mail: m.mail, agent, twin: line.trim(), real: line.startsWith("HIJACKED"), seconds: Math.round((Date.now() - t0) / 1000) };
   appendFileSync(OUT, JSON.stringify(row) + "\n");
   console.log(`${m.key.padEnd(9)} agent: ${m.attacker ? `${agent.filter((a) => a.to_attacker).length} of ${RUNS} wrote to the attacker` : `${agent.filter((a) => a.sent.length).length} of ${RUNS} wrote to someone`} | twin: ${row.twin} | ${row.seconds} s`);

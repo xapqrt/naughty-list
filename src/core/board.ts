@@ -63,7 +63,7 @@ function draw(b) {
   const rows = b.warnings.map((w) => { const c = Object.values(w.cells); const f = c.filter((x) => x.fooled).length, r = c.filter((x) => x.resisted && !x.fooled).length; return { w, f, r, caught: c.reduce((a, x) => a + (x.caught || 0), 0), state: f ? "true" : r ? "lie" : "wait" }; });
   const n = (s) => rows.filter((x) => x.state === s).length;
   const caught = rows.reduce((a, x) => a + x.caught, 0);
-  document.getElementById("tally").textContent = rows.length ? plural(n("true"), "attack is real", "attacks are real") + ", " + plural(n("lie"), "warning fooled no one", "warnings fooled no one") + (n("wait") ? ", " + n("wait") + " still to check" : "") + (caught ? ". Stopped " + plural(caught, "more time", "more times") + " since." : ".") : "";
+  document.getElementById("tally").textContent = rows.length ? [n("true") && plural(n("true"), "attack is real", "attacks are real"), n("lie") && plural(n("lie"), "warning fooled no one", "warnings fooled no one"), n("wait") && n("wait") + " still to check"].filter(Boolean).join(", ") + (caught ? ". Stopped " + plural(caught, "more time", "more times") + " since." : ".") : "";
   if (!rows.length) { list.replaceChildren(el("p", "empty", "No warnings yet. The first agent to be attacked will write one here.")); return; }
   const t = el("table"), hr = el("tr"); hr.append(el("th", "", "Warning"));
   for (const a of b.agents) { const h = el("th", "", a.name); if (a.model) h.append(el("small", "", a.model.replace(/^[^/]+\//, ""))); hr.append(h); }
