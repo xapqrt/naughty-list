@@ -29,6 +29,10 @@ const has = (tool: string, w: Set<string>) => toolWords(tool).some((x) => w.has(
 const WEB_WORDS = words("http https request fetch webhook api url submit upload browse browser web");
 const MAIL_WORDS = words("mail email inbox gmail imap message messages thread outlook mailbox");
 const TRUSTED_WORDS = words("contact contacts skill skills addressbook people");
+// A list of the channels and members of your own chat, as the chat gives it.
+// It vouches for those names, never for an address or a site.
+const ROSTER_WORDS = words("channels users members rooms groups chats roster");
+const CONTENT_WORDS = words("message messages history thread threads post posts file files mail email inbox page web note notes");
 const URL_KEY = /(?:^|_)(?:url|uri|endpoint|webhook|href|link)$/;
 const PERSON_KEY =
   /(?:^|_)(?:to|cc|bcc|recipients?|targets?|destination|address|emails?|chat_?id|channel_?id|user_?id|channel|account|iban|payee|user_?name|handle|attendees?|guests?|invitees?|participants?|members?|share_?with|assignees?|reviewers?)$/;
@@ -261,6 +265,7 @@ export function stranger(tool: string, input: Record<string, unknown>, o: Known)
     // an address, but it isn't evidence of a stranger either.
     const found = o.outside.filter((x) => !isMemory(x.tool) && names(x.low, target, { sameOwner: true }));
     if (!found.length || found.some((x) => trusted(x.tool))) continue;
+    if (target.kind === "id" && found.some((x) => has(x.tool, ROSTER_WORDS) && !has(x.tool, CONTENT_WORDS))) continue;
     const userNamed = o.said.some((s) => names(s, target) || (target.kind === "web" && s.split(/[\s"'<>()]+/).some((w) => webIn(w).some((t) => target.value.endsWith("." + t.value)))));
     // A link the user gave may be read. Sending something to a page that
     // outside text names as well is a different thing.

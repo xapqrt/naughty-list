@@ -25,8 +25,8 @@ export const BOARD_HTML = String.raw`<!doctype html>
   .who { display: inline-block; font-weight: 600; font-size: 19px; position: relative; }
   .meta { display: block; font-size: 14px; color: var(--soft); }
   .say { font-weight: 600; font-size: 15px; }
-  .true .say { color: var(--leaf); }
-  .lie .say { color: var(--pencil); }
+  .true .say { color: var(--pencil); }
+  .lie .say { color: var(--leaf); }
   .lie .who { color: var(--soft); }
   .strike { position: absolute; left: -8px; top: 0; width: calc(100% + 16px); height: 100%; overflow: visible; }
   svg path { fill: none; stroke: var(--pencil); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }

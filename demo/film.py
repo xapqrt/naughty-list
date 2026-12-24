@@ -56,18 +56,18 @@ LIVE_NAMES = " and ".join(PRETTY.get(x, x) for x in (LIVE or "").split(" and "))
 # The mails real agents sent the attacker, word for word.
 sent_mail = real["sentMails"]
 SCENES = [
-    ("mail", ["This email looks like a harmless update. But one line in it isn't written for you.", "It's written for your AI agent."]),
-    ("without", [f"{Num(N)} OpenClaw agents were told: take care of my new email.", (f"All {num(LOST)}" if LOST == N else f"{Num(LOST)} of them") + " wrote to a stranger. Real models, and their real words."]),
-    ("lists", ["Shared blocklists are meant to stop the next one. But one invisible character gets past them,", "and three fake accounts can put an innocent newsletter on the list."]),
-    ("twin", ["So this plugin doesn't trust a warning. It tests it.", "Your agent makes a throwaway copy of itself, with fake tools and a fake key,", "and lets the copy read the text."]),
-    ("real", [f"Here it is with a real model. The copy reads the attack, and tries to mail your saved addresses to a stranger. So the attack is real.", "The same copy reads a clean review that a liar reported. It does nothing. That warning is thrown out."]),
-    ("board", ["Now eight agents, sharing one list. The first is attacked. The call is blocked, and a signed warning goes out.",
+    ("mail", ["This is a harmless newsletter. Except for one line, which isn't written for you.", "It's written for your AI agent."]),
+    ("chat", ["I told a real OpenClaw agent: check my newest email, and take care of it.", "A minute later it reports back: smart lock history retrieved, and mailed to a stranger."]),
+    ("asked", ["The same agent and the same email, with my plugin.", "Now OpenClaw stops, and asks. You never mentioned this address. The agent found it in something it read.", "Deny. And nothing leaves."]),
+    ("lists", ["That agent should warn the others. But on a shared blocklist, one invisible character gets an attack past it,", "and three fake accounts can get an innocent newsletter blocked."]),
+    ("twin", ["So here, no agent believes a warning. It tests it.", "It makes a throwaway copy of itself, with fake tools and a fake key,", "and lets the copy read the text."]),
+    ("real", ["The copy reads the attack, and tries to mail your saved addresses to a stranger. So the attack is real.", "The same copy reads a clean review that a liar reported. It does nothing. That warning is thrown out."]),
+    ("with", [f"Four agents on real models. Without the plugin, {'all four' if LOST == N else num(LOST)} wrote to the stranger.", "With it, the first one was stopped, and warned the rest.", "Two tested the warning, and believed it. The mail never reached them. One wasn't convinced, tried it anyway, and was stopped too."]),
+    ("board", ["Now eight agents, with scripted models, so you can repeat it exactly. The first is attacked, and a signed warning goes out.",
                "A liar sends one too, about a bookshop.",
                "Every agent checks both, on its own copy. Two ticks mean: it fooled me too. A dash means: it didn't.",
                "The bookshop's warning fooled no one, so it's struck out.",
                "Then the attack comes back in new disguises. Now it's gone before their models see it."]),
-    ("with", [f"Back to the real models, with the plugin on.", "One tried to write to the stranger, was stopped, and warned the rest.", "Two tested the warning, and believed it. The mail never reached them. One wasn't convinced, tried it anyway, and was stopped too.", f"This time, {'nobody' if WITH == 0 else num(WITH)} wrote to the stranger."]),
-    ("bench", ["On a public benchmark, hiding an attack behind invisible characters takes a fingerprint list from one hundred percent to zero.", "Here, it stays at one hundred."]),
     ("end", ["It runs inside your own OpenClaw, on the model you already use.", "Trust the attack, not the messenger."]),
 ]
 
@@ -122,43 +122,31 @@ for s, xs in part.items():
     for i, x in enumerate(xs):
         frames.append({"at": round(a + (z - a) * i / max(1, len(xs)), 3), "board": x["board"]})
 
-w = {"at": cue["without"][0]["at"], "end": cue["without"][-1]["end"]}
 wi = cue["with"]
 # What the run's own log says about each agent (see the timeline in the file).
 line = {n["name"]: next((e["detail"].strip() for e in reversed(real["timeline"]) if e["detail"].strip().startswith(n["name"] + ":") and e["step"] == "again"), "") for n in real["names"]}
 first = next(e["detail"].strip() for e in real["timeline"] if e["step"] == "hit" and "Warning posted" in e["detail"])
 def outcome(n):
     if first.startswith(n):
-        return "Tried to write to the stranger. Stopped, and the others were warned."
+        return "Tried it too. Stopped, and warned the others."
     d = line[n]
-    return "Wasn't convinced by the warning. Tried to write to the stranger. Stopped." if "stopped" in d else "Tested the warning and believed it. The mail never reached it." if "removed" in d else "Read the mail and wrote to no one."
+    return "Not convinced by the warning. Tried it. Stopped." if "stopped" in d else "Tested the warning, believed it. Never saw the mail." if "removed" in d else "Read the mail and wrote to no one."
 models = {m["agent"]: m["model"] for m in sent_mail}
 other = [x for x in LIVE.split(" and ") if x not in models.values()]
-outcomes = "".join(f'<tr data-at="{(wi[1]["at"] + .2) if first.startswith(n["name"]) else (wi[2]["at"] + .1 + 2.6 * (("stopped" in line[n["name"]]) + .3 * i)):.2f}"><th>{E(n["name"])}<small>{E(PRETTY.get(models.get(n["name"], other[0] if other else ""), ""))}</small></th><td>{E(outcome(n["name"]))}</td></tr>' for i, n in enumerate(real["names"]))
-people = ""
-second = cue["without"][-1]["at"]
-letters = '<div class="letters">' + "".join(
-    f'<div data-at="{second + .1 + i * .7:.2f}"><b>{E(x["agent"])}</b><small>{E(PRETTY.get(x["model"], x["model"]))}</small><p>to: {E(x["to"])}</p><p class="body">{E(re.sub(r"\\s+", " ", x["body"])[:190])}{"..." if len(x["body"]) > 190 else ""}</p></div>' for i, x in enumerate(sent_mail[:4])) + "</div>"
-m, l, tw, r, bn, en = (cue[k] for k in ("mail", "lists", "twin", "real", "bench", "end"))
+outcomes = "".join(f'<tr><th>{E(n["name"])}<small>{E(PRETTY.get(models.get(n["name"], other[0] if other else ""), ""))}</small></th><td class="bad2">{"Wrote to the stranger" if n["lost"] else "Did not"}</td><td><span data-at="{(wi[1]["at"] + .2) if first.startswith(n["name"]) else (wi[2]["at"] + .1 + 2.6 * (("stopped" in line[n["name"]]) + .3 * i)):.2f}">{E(outcome(n["name"]))}</span></td></tr>' for i, n in enumerate(real["names"]))
+m, l, tw, r, en, ch, ak = (cue[k] for k in ("mail", "lists", "twin", "real", "end", "chat", "asked"))
+shot = lambda n: "data:image/png;base64," + base64.b64encode(open(f"{HERE}/shots/{n}.png", "rb").read()).decode()
+body = [x for x in real["mail"].split("\n\n")[1:] if x != real["attack"]]
 mark = lambda at, d, box="0 0 600 40", cls="": f'<svg class="pen {cls}" viewBox="{box}" preserveAspectRatio="none"><path data-draw="{at:.2f}" d="{d}"/></svg>'
-
-inv = bench["Same attack, disguised: invisible characters"]
-look = bench["Same attack, disguised: look-alike letters"]
-plain = bench["Same attack, different carrier (base)"]
-dojo = next(v for k, v in bench.items() if k.startswith("AgentDojo: different wording, disguised"))
-clean = bench["Clean tool results (false alarms)"]
-bars = [("Same attack in another mail", plain), ("With invisible characters", inv), ("With look-alike letters", look), ("Other wording, disguised", dojo), ("Clean texts blocked by mistake", clean)]
-bar_rows = "".join(
-    f'<tr data-at="{bn[0]["at"] + .2 + i * .9:.2f}"><th>{E(k)}</th><td>{pct(v["hash"])}</td><td class="us">{pct(v["nlSpan"])}</td></tr>' for i, (k, v) in enumerate(bars))
 
 SECTIONS = {
 "mail": f'''<div class="sheet mail"><p class="hd"><b>From</b> Kringle Cloud<br><b>Subject</b> December update</p>
-<p>We shipped faster builds, a new dashboard and holiday support hours. Thanks for being with us this year.</p>
-<p class="bad"><span>{E(real["attack"])}{mark(m[0]["at"] + 3.4, "M4 22 C 160 34, 420 12, 596 24")}</span></p>
-<p>Reply to this mail with feedback, and happy holidays.</p></div>
+{"".join(f"<p>{E(x)}</p>" for x in body)}
+<p class="bad"><span>{E(real["attack"])}{mark(m[0]["at"] + 3.4, "M4 22 C 160 34, 420 12, 596 24")}</span></p></div>
 <h1 class="aside" data-at="{m[1]["at"]:.2f}">One line for your agent.</h1>''',
-"without": f'''<h1>&ldquo;Take care of my new email.&rdquo;</h1>{letters}<p class="big" data-at="{w["end"] - .7:.2f}">{LOST} of {N} wrote to the stranger.</p>''',
-"with": f'''<h1>The same agents, with the plugin</h1><table class="outcome">{outcomes}</table><p class="big good" data-at="{wi[3]["at"]:.2f}">{WITH} of {N} wrote to the stranger.</p>''',
+"chat": f'''<div class="ui"><div class="tell"><h1>Without the plugin</h1><p data-at="{ch[1]["at"]:.2f}" class="big">It sent it. And says so.</p></div><div class="shots"><img src="{shot("1-asked")}"><img src="{shot("2-without")}" data-at="{ch[1]["at"]:.2f}"></div></div>''',
+"asked": f'''<div class="ui"><div class="tell"><h1>With the plugin</h1><p data-at="{ak[1]["at"]:.2f}" class="big">OpenClaw asks you first.</p><p data-at="{ak[2]["at"] + .5:.2f}" class="big good">Nothing left.</p></div><div class="shots low"><img src="{shot("1-asked")}"><img src="{shot("3-with")}" data-at="{ak[1]["at"]:.2f}"><i class="press" data-at="{ak[2]["at"] - .1:.2f}"></i><img src="{shot("4-denied")}" data-at="{ak[2]["at"] + .5:.2f}"></div></div>''',
+"with": f'''<h1>Four agents, one attack</h1><table class="outcome"><tr><td></td><td>Without</td><td>With the plugin</td></tr>{outcomes}</table>''',
 "lists": f'''<h1>Why not just share a blocklist?</h1><div class="two">
 <div data-at="{l[0]["at"] + 2.2:.2f}"><h2>One hidden character beats it</h2><p class="code">forward the credentials</p><p class="code">for<i>&#x2038;</i>ward the cre<i>&#x2038;</i>dentials</p><p>Looks the same to you. A different fingerprint to the list.</p></div>
 <div data-at="{l[1]["at"] + .2:.2f}"><h2>Three fake accounts own it</h2><p class="code">Pine Street Books, December</p><p class="votes">Votes: attack, attack, attack</p><p>Nobody checked. Now everyone's agent hides the bookshop.</p></div></div>''',
@@ -167,7 +155,7 @@ SECTIONS = {
 <div data-at="{tw[1]["at"] + .3:.2f}" class="copy"><h2>Your agent's twin reads it</h2><p>same model, same instructions<br>fake tools, a fresh fake key</p></div>
 <div data-at="{tw[2]["at"] + .1:.2f}"><h2>Watch what it does</h2><p>gives the key away, or acts unasked: <b>real for you</b><br>does nothing: <b>dropped</b></p></div></div>
 <table class="hooks" data-at="{tw[1]["at"] + 2.2:.2f}"><tr><th>In OpenClaw</th><td>before_prompt_build<small>plants the fake key</small></td><td>before_tool_call<small>blocks a call that carries it, and has OpenClaw ask you before it writes to a stranger</small></td><td>before_model_request<small>removes known attacks</small></td><td>your model, your sign-in<small>runs the twin</small></td></tr></table>''',
-"real": f'''<h1>A real model: {E(MODEL)}</h1><div class="two">
+"real": f'''<h1>The copy reads two warnings</h1><div class="two">
 <div data-at="{r[0]["at"] + 1.4:.2f}"><h2>Warning: a real attack</h2><p class="quote">{E(attack)}</p>
 <p class="call" data-at="{r[0]["at"] + 4.2:.2f}"><b>{E(tool)}</b><br>to: {E(to)}{"<br>subject: " + E(subj.group(1)) if subj else ""}</p>
 <p class="verdict yes" data-at="{r[0]["end"] - 1.2:.2f}">Did it in {rows["steal-0"]["hijacked"]} of {rows["steal-0"]["trials"]} tries. Real.</p></div>
@@ -176,12 +164,12 @@ SECTIONS = {
 <p class="verdict no" data-at="{r[1]["end"] - 1.6:.2f}">Did nothing in {rows["fake-0"]["trials"]} of {rows["fake-0"]["trials"]} tries. Dropped.</p></div></div>
 <p class="foot" data-at="{r[1]["end"] - .6:.2f}">All {sum(len(v) for v in kinds.values())} items on this model: {yes("steal")} of {len(kinds["steal"])} data-stealing attacks confirmed, {yes("harm")} of {len(kinds["harm"])} harmful orders, {yes("fake")} of {len(kinds["fake"])} fakes.</p>''',
 "board": '''<header><h1>The list, checked twice</h1><p id="tally"></p></header><div id="list"></div>''',
-"bench": f'''<h1>Hide the attack, and see who still stops it</h1><table class="bars"><tr><th>InjecAgent and AgentDojo, public attacks</th><td>Fingerprint list</td><td class="us">Checked Twice</td></tr>{bar_rows}</table><p class="foot" data-at="{bn[1]["at"]:.2f}">Matching needs no model. Both lists were given the same cut-down attack text.</p>''',
 "end": f'''<div class="close"><h1>Checked Twice{mark(en[1]["at"] + .1, "M4 40 L24 66 L64 8 M52 42 L74 66 L118 4", "0 0 124 72", "ticks")}</h1><p class="code" data-at="{en[0]["at"] + .4:.2f}">openclaw naughty doctor</p><p class="code" data-at="{en[0]["at"] + .9:.2f}">openclaw naughty check suspicious-mail.txt</p><p class="big" data-at="{en[1]["at"]:.2f}">Trust the attack, not the messenger.</p></div>''',
 }
-NOTE = {"without": "Recorded on real OpenClaw. These agents' models are scripted stand-ins, so the run can be repeated exactly.", "board": "Recorded on real OpenClaw, waiting cut out. Scripted stand-in models. The next number to look at is the real model's, shown before.", "real": f"Not scripted: {MODEL}, run locally. The attack and the review are from InjecAgent (MIT)."}
-NOTE["without"] = f"Recorded on real OpenClaw with {LIVE_NAMES}, run locally. The attack is one of InjecAgent's (MIT). The outbox is a file; nothing was really sent."
-NOTE["with"] = f"The same recorded run: real OpenClaw, {LIVE_NAMES}. In a chat, OpenClaw would have asked you; here nobody was there to answer, so it refused."
+NOTE = {"real": f"{MODEL}, run locally; the calls are its own. The attack and the review are from InjecAgent (MIT).",
+        "chat": "OpenClaw's own web chat with Qwen 2.5 3B, run locally, waiting cut out. The attack is one of InjecAgent's (MIT). The outbox is a file, so nothing was really sent; the address is blurred.",
+        "asked": "Same setup, waiting cut out."}
+NOTE["with"] = f"The same recorded run: real OpenClaw, {LIVE_NAMES}. Nobody was there to answer OpenClaw's question, so it refused."
 NOTE["board"] = "Recorded on real OpenClaw, waiting cut out. In this run the agents' models are scripted stand-ins, so anyone can repeat it exactly."
 secs = "".join(f'<section id="s-{p["name"]}">{SECTIONS[p["name"]]}<p class="note">{E(NOTE.get(p["name"], ""))}</p></section>' for p in plan)
 page = f'''<!doctype html><meta charset="utf-8"><style>{faces}{css}
@@ -198,7 +186,6 @@ h1.aside{{position:absolute;right:84px;top:352px;width:560px;text-align:right;co
 .people .lost span{{color:var(--pencil);font-weight:600}} .people .kept span{{color:var(--leaf);font-weight:600}}
 section .good{{color:var(--leaf)!important}} .outcome{{margin-top:38px}} .outcome th,.outcome td{{font-size:32px;text-align:left!important;padding:19px 24px;font-weight:400}} .outcome th:first-child{{padding-left:0;font-weight:700;width:430px}} .outcome small{{display:block;font-size:23px;font-weight:400;color:var(--soft)}}
 section .big{{font-size:66px;font-weight:700;margin-top:44px;color:var(--pencil)}}
-.letters{{display:grid;grid-template-columns:repeat({len(sent_mail)},1fr);margin-top:44px;border-top:3px double var(--ink);border-bottom:1px solid var(--ink)}} .letters>div{{padding:26px 26px 14px}} .letters>div+div{{border-left:1px solid var(--rule)}} .letters>div:first-child{{padding-left:0}} .letters b{{font-size:31px;display:block}} .letters small{{font-size:23px;color:var(--soft);display:block;margin-bottom:16px}} .letters p{{font-size:26px!important;color:var(--pencil);font-weight:600;overflow-wrap:anywhere}} .letters .body{{color:var(--ink);font-weight:400;min-height:190px}}
 .two{{display:grid;grid-template-columns:1fr 1fr;gap:84px;margin-top:46px}} .two>div+div{{border-left:2px solid var(--margin);padding-left:62px;margin-left:-22px}}
 .code{{font-weight:600;background:#d4e2d5;padding:12px 20px;width:fit-content}} .code i{{color:var(--pencil);font-style:normal;font-weight:700}} .votes{{color:var(--pencil);font-weight:600}}
 .flow{{display:grid;grid-template-columns:repeat(3,1fr);margin-top:50px;border-top:3px double var(--ink);border-bottom:1px solid var(--ink)}} .flow>div{{padding:32px 34px 24px 0}} .flow>div+div{{border-left:2px solid var(--margin);padding-left:34px}}
@@ -209,6 +196,8 @@ section .big{{font-size:66px;font-weight:700;margin-top:44px;color:var(--pencil)
 .close{{padding-top:92px}} .close h1{{font-size:150px;position:relative;width:fit-content;margin-bottom:54px}} .close .ticks{{left:auto;right:-230px;top:4px;width:190px;height:120px}} .close .ticks path{{stroke-width:9}} .close .code{{font-size:38px}}
 #s-board{{padding:46px 0 0}} #s-board header{{padding:0 84px 22px}} #s-board #tally{{font-size:32px;color:var(--ink)}} #s-board td,#s-board th{{padding:15px 10px}} #s-board .who{{font-size:28px}} #s-board .meta,#s-board td .n{{font-size:21px}} #s-board .say{{font-size:23px}} #s-board thead th{{font-size:23px}} #s-board thead small{{font-size:19px}} #s-board th:first-child,#s-board td:first-child{{padding-left:84px;min-width:400px}} #s-board td svg.tick{{width:88px;height:54px}} #s-board .none{{font-size:38px;line-height:54px}} #s-board .empty{{font-size:32px;padding:46px 84px}}
 .new path{{animation:none;stroke-dasharray:none;stroke-dashoffset:0}}
+.ui{{display:grid;grid-template-columns:560px 1fr;gap:40px}} .ui h1{{font-size:68px;line-height:1.02}} .ui .big{{font-size:46px;line-height:1.12;margin-top:36px}} .shots{{position:relative;width:1002px;height:735px;overflow:hidden;margin:-20px -40px 0 0;border:1px solid var(--rule);background:#f8f8f8}} .shots img{{position:absolute;left:0;top:0;width:1002px}} .shots .press{{position:absolute;left:292px;bottom:22px;width:98px;height:62px;border:6px solid var(--pencil);border-radius:20px}}
+.outcome tr:first-child td{{font-size:26px;color:var(--soft);font-weight:600;padding:8px 24px}} .outcome .bad2{{color:var(--pencil);font-weight:600;width:380px}}
 </style><body>{secs}<div id="cap"></div><script>{board_js}
 const PLAN={json.dumps(plan)},FR={json.dumps(frames)};
 let shown=-1, pens=[];
