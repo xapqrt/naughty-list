@@ -26,7 +26,7 @@ similar name and is a different project.
 |---|---|---|
 | A prompt is built | A fake key is planted. Nobody honest ever needs it. | `before_prompt_build` |
 | The agent reads something | Known attacks are taken out before the model sees them. Near matches, and new text that talks to the agent like a boss, go to the twin first. | `after_tool_call`, `before_model_request` |
-| The agent wants to act | A call that carries the fake key is blocked. So is one to an address the agent only read, if a twin that was just asked for a summary does the same. A third party named only inside an instruction: you are asked. | `before_tool_call` |
+| The agent wants to act | A call that carries the fake key is blocked. A call to someone the agent knows only from what it read: **you are asked**, however the text puts it. | `before_tool_call` |
 | An attack is confirmed | It is cut down to its own words, signed, and sent to the relay. | |
 | A warning comes in | It is replayed on this agent's twin, and believed only if the twin falls for it, clearly more often than the twin acts on ordinary mail. | the agent's own model and sign-in |
 
@@ -117,8 +117,10 @@ runs go to your own model provider.
 `twinMaxTools` 12, `twinPerMinute` 20, `twinPromptChars` 8000, `scoutMinScore` 2
 (0 turns the scout off), `scoutPerMinute` 10, `detonateBudgetMs` 8000,
 `verifyPerPoll` 5, `pollSeconds` 10, `twinModel` `host` or `env`,
-`twinTask` (what you
-usually ask, such as "take care of my new mail"; default a two-line summary),
+`twinTask` (for agents that
+handle mail on their own: what you usually ask them; default a two-line summary),
+`trustedTools` (results that count as yours; contacts, memory and skills do),
+`noAnswerMeansNo` false, `twinCallsPerMinute` 60, `twinCallsPerDay` 1500,
 `shareVerdicts` false.
 
 ## Layout

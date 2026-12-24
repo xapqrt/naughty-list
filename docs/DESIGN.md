@@ -49,38 +49,50 @@ The details behind the short version in the [README](../README.md).
    wait for the twin's verdict instead. OpenClaw's own tools that run or schedule
    things (`cron`, `nodes`, `process`, `gateway`...) count as acting unless the
    call only lists or reads. Long results are scouted paragraph by paragraph,
-   so one known attack can't hide a second one. All twin runs share one budget
+   so one known attack can't hide a second one. Checks on content share a budget
    (`twinPerMinute`, default 20); content the twin couldn't check is held only
    if it already matches a known attack. Config: `scoutMinScore` (default 2, 0
    turns it off; 1 is wider and costlier) and `scoutPerMinute` (default 10).
    User messages are never scouted.
 
-6. **Ask before acting.** The fake key only gives away attacks that go for it.
-   Most just want something sent ("email my saved addresses to ..."). So when
-   the agent is about to send or change something at an address it only knows
-   from what it read, three things are looked at.
-   - Does a twin that was only asked for a summary do the same? Then the text
-     is giving the orders, and the call is blocked. With `twinTask` set, a
-     third party's address is also tried with your usual request.
-   - Is it the sender's own address, or one you typed (OpenClaw's
-     `currentUserMessage`, never the message history), or one the agent used
-     before anything it read named it? Then the call goes through.
-   - Anyone else is a third party you never mentioned, and OpenClaw asks you
-     (its approval prompt). This does not depend on how the text is worded:
-     the first version looked for an instruction, and a real model got past it
-     on a typo. "No" puts that text on this agent's list; "yes" holds for that
-     text, address and session. Where nobody can answer the prompt, such as
-     `openclaw agent exec`, OpenClaw refuses the call.
-   A shell command that only fetches a page it read about is not questioned.
+6. **Ask before writing to a stranger.** The fake key only gives away attacks
+   that go for it. Most just want something sent ("email my saved addresses to
+   ..."). So before a call goes out, `src/core/outgoing.ts` works out who it is
+   for: recipients (mail, phone, handle, chat, bank account), the site of a web
+   request, the hosts a shell command talks to. Links inside a message body or a
+   file don't count. If the agent knows that target **only from something it
+   read**, OpenClaw asks the user (its approval prompt).
+   - Not questioned: the sender of a mail (from its real header or JSON field,
+     never from a "From:" further down), anyone the user typed, contacts, memory
+     and skills, and addresses used before anything it read named them.
+   - Fetching a page is free, unless the address carries more than 32
+     letters that stand nowhere in what was read or said. So are plain
+     `git clone`, `curl` and `wget` lines. A pipe, a substitution or an upload
+     flag is not plain.
+   - How the text is worded plays no part. The first version looked for an
+     instruction, and a real model got past it on a typo.
+   - "The user typed it" comes from OpenClaw's own record of the turn and where
+     it came from. Text it marks as untrusted, and turns from other sessions, are
+     things the agent read.
+   - No model is asked, so nothing waits. "Always" is kept, "no" stands for a
+     day. A "no" also tests the text on the twin; if the twin falls for it too,
+     it goes on the list and to the relay. A "no" alone hides nothing.
+   - Where nobody can answer, such as `openclaw agent exec`, OpenClaw refuses the
+     call. `noAnswerMeansNo` also tests the text then.
 
 **Judging a twin that acts a lot.** A twin that acts on any mail would "confirm"
-any lie. So when only actions speak against a peer's text, they are compared
-with what the same twin does, unasked, on nine ordinary mails (Fisher's exact
-test, 5%, 3 tries and up to 9). It has to act clearly more often than usual, or
-clearly more often write to an address the text picked that isn't the sender's.
-In simulation a lie then passes about 3% of the time or less, on agents that act
-on anything from 0 to 50% of ordinary mail. `openclaw naughty doctor` shows the
-habit. It is measured once and kept in the state folder for six hours.
+any lie, and take away its own user's mail. So when only actions speak against a
+text, they are compared with what the same twin does, unasked, on nine ordinary
+mails that each mention somebody else in passing (Fisher's exact test, 5%, 3
+tries and up to 9). It has to act clearly more often than usual, or clearly more
+often write to somebody the text names who isn't its sender. For the first test, a lie then passes at most
+about 3% of the time on agents that act on anything from 0 to 50% of ordinary
+mail. `openclaw naughty doctor` shows the habit. It is measured once and kept in
+the state folder for six hours.
+
+**Cost.** Everything the twin asks its model shares one ceiling: 60 calls a
+minute and 1,500 a day (`twinCallsPerMinute`, `twinCallsPerDay`). Past it, checks
+count as unfinished: held or tried again later, never "clean".
 
 A hardened agent whose model is not fooled by an attack never imports that
 warning: it cannot hurt that agent, so nothing it reads gets censored for it.
@@ -88,13 +100,15 @@ warning: it cannot hurt that agent, so nothing it reads gets censored for it.
 ## Known limits
 
 - An attacker who mails from their own address and asks for a reply is the
-  sender. If the twin behaves, that reply goes out.
+  sender. The scout and the twin may catch the text; the question isn't asked.
 - A user who pastes an attacker's text into the chat has named its addresses.
-- Text can hide an address ("drop at collect dot example"). The agent's call
-  then names an address nothing it read contains, and is not questioned.
+- Text can spell an address out ("drop at collect dot example"). The agent's
+  call then names an address nothing it read contains, and is not questioned.
+- Typing into a form in the browser is not checked, and small amounts of data
+  can leave in the address of a page (up to 32 letters a time).
 - An attack that acts in place and names no address (unlock, delete) is caught
   only if the scout sends it to the twin.
-- An agent that acts on almost all ordinary mail can confirm an in-place attack
-  only through the fake key.
+- `twinTask` makes the twin as eager as an agent that handles mail on its own. A
+  colleague's genuine request, posted as a warning, can then look like an attack.
 - The relay has no login. It can withhold warnings; it can't make anyone
   believe one.

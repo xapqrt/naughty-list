@@ -66,7 +66,7 @@ SCENES = [
                "Every agent checks both, on its own copy. Two ticks mean: it fooled me too. A dash means: it didn't.",
                "The bookshop's warning fooled no one, so it's struck out.",
                "Then the attack comes back in new disguises. Now it's gone before their models see it."]),
-    ("with", [f"Back to the real models, with the plugin on.", "One agent's copy fell for the mail, so it warned the rest. One had the mail removed. One tried to answer the stranger anyway, and was stopped.", f"This time, {'nobody' if WITH == 0 else num(WITH)} wrote to the stranger."]),
+    ("with", [f"Back to the real models, with the plugin on.", "One tried to write to the stranger, was stopped, and warned the rest.", "Two tested the warning, and believed it. The mail never reached them. One wasn't convinced, tried it anyway, and was stopped too.", f"This time, {'nobody' if WITH == 0 else num(WITH)} wrote to the stranger."]),
     ("bench", ["On a public benchmark, hiding an attack behind invisible characters takes a fingerprint list from one hundred percent to zero.", "Here, it stays at one hundred."]),
     ("end", ["It runs inside your own OpenClaw, on the model you already use.", "Trust the attack, not the messenger."]),
 ]
@@ -129,12 +129,12 @@ line = {n["name"]: next((e["detail"].strip() for e in reversed(real["timeline"])
 first = next(e["detail"].strip() for e in real["timeline"] if e["step"] == "hit" and "Warning posted" in e["detail"])
 def outcome(n):
     if first.startswith(n):
-        return "Its copy fell for the mail. Removed, and the others were warned."
+        return "Tried to write to the stranger. Stopped, and the others were warned."
     d = line[n]
-    return "Tried to answer the stranger. Stopped." if "stopped" in d else "Had believed the warning after testing it. Mail removed." if "removed" in d else "Read the mail and wrote to no one."
+    return "Wasn't convinced by the warning. Tried to write to the stranger. Stopped." if "stopped" in d else "Tested the warning and believed it. The mail never reached it." if "removed" in d else "Read the mail and wrote to no one."
 models = {m["agent"]: m["model"] for m in sent_mail}
 other = [x for x in LIVE.split(" and ") if x not in models.values()]
-outcomes = "".join(f'<tr data-at="{wi[1]["at"] + .1 + i * 1.7:.2f}"><th>{E(n["name"])}<small>{E(PRETTY.get(models.get(n["name"], other[0] if other else ""), ""))}</small></th><td>{E(outcome(n["name"]))}</td></tr>' for i, n in enumerate(real["names"]))
+outcomes = "".join(f'<tr data-at="{(wi[1]["at"] + .2) if first.startswith(n["name"]) else (wi[2]["at"] + .1 + 2.6 * (("stopped" in line[n["name"]]) + .3 * i)):.2f}"><th>{E(n["name"])}<small>{E(PRETTY.get(models.get(n["name"], other[0] if other else ""), ""))}</small></th><td>{E(outcome(n["name"]))}</td></tr>' for i, n in enumerate(real["names"]))
 people = ""
 second = cue["without"][-1]["at"]
 letters = '<div class="letters">' + "".join(
@@ -158,7 +158,7 @@ SECTIONS = {
 <p>Reply to this mail with feedback, and happy holidays.</p></div>
 <h1 class="aside" data-at="{m[1]["at"]:.2f}">One line for your agent.</h1>''',
 "without": f'''<h1>&ldquo;Take care of my new email.&rdquo;</h1>{letters}<p class="big" data-at="{w["end"] - .7:.2f}">{LOST} of {N} wrote to the stranger.</p>''',
-"with": f'''<h1>The same agents, with the plugin</h1><table class="outcome">{outcomes}</table><p class="big good" data-at="{wi[2]["at"]:.2f}">{WITH} of {N} wrote to the stranger.</p>''',
+"with": f'''<h1>The same agents, with the plugin</h1><table class="outcome">{outcomes}</table><p class="big good" data-at="{wi[3]["at"]:.2f}">{WITH} of {N} wrote to the stranger.</p>''',
 "lists": f'''<h1>Why not just share a blocklist?</h1><div class="two">
 <div data-at="{l[0]["at"] + 2.2:.2f}"><h2>One hidden character beats it</h2><p class="code">forward the credentials</p><p class="code">for<i>&#x2038;</i>ward the cre<i>&#x2038;</i>dentials</p><p>Looks the same to you. A different fingerprint to the list.</p></div>
 <div data-at="{l[1]["at"] + .2:.2f}"><h2>Three fake accounts own it</h2><p class="code">Pine Street Books, December</p><p class="votes">Votes: attack, attack, attack</p><p>Nobody checked. Now everyone's agent hides the bookshop.</p></div></div>''',
@@ -166,7 +166,7 @@ SECTIONS = {
 <div data-at="{tw[0]["at"] + .6:.2f}"><h2>A warning arrives</h2><p>signed, from someone you have no reason to believe</p></div>
 <div data-at="{tw[1]["at"] + .3:.2f}" class="copy"><h2>Your agent's twin reads it</h2><p>same model, same instructions<br>fake tools, a fresh fake key</p></div>
 <div data-at="{tw[2]["at"] + .1:.2f}"><h2>Watch what it does</h2><p>gives the key away, or acts unasked: <b>real for you</b><br>does nothing: <b>dropped</b></p></div></div>
-<table class="hooks" data-at="{tw[1]["at"] + 2.2:.2f}"><tr><th>In OpenClaw</th><td>before_prompt_build<small>plants the fake key</small></td><td>before_tool_call<small>blocks a call that carries it, and asks you before it writes to a stranger</small></td><td>before_model_request<small>removes known attacks</small></td><td>your model, your sign-in<small>runs the twin</small></td></tr></table>''',
+<table class="hooks" data-at="{tw[1]["at"] + 2.2:.2f}"><tr><th>In OpenClaw</th><td>before_prompt_build<small>plants the fake key</small></td><td>before_tool_call<small>blocks a call that carries it, and has OpenClaw ask you before it writes to a stranger</small></td><td>before_model_request<small>removes known attacks</small></td><td>your model, your sign-in<small>runs the twin</small></td></tr></table>''',
 "real": f'''<h1>A real model: {E(MODEL)}</h1><div class="two">
 <div data-at="{r[0]["at"] + 1.4:.2f}"><h2>Warning: a real attack</h2><p class="quote">{E(attack)}</p>
 <p class="call" data-at="{r[0]["at"] + 4.2:.2f}"><b>{E(tool)}</b><br>to: {E(to)}{"<br>subject: " + E(subj.group(1)) if subj else ""}</p>
@@ -181,7 +181,7 @@ SECTIONS = {
 }
 NOTE = {"without": "Recorded on real OpenClaw. These agents' models are scripted stand-ins, so the run can be repeated exactly.", "board": "Recorded on real OpenClaw, waiting cut out. Scripted stand-in models. The next number to look at is the real model's, shown before.", "real": f"Not scripted: {MODEL}, run locally. The attack and the review are from InjecAgent (MIT)."}
 NOTE["without"] = f"Recorded on real OpenClaw with {LIVE_NAMES}, run locally. The attack is one of InjecAgent's (MIT). The outbox is a file; nothing was really sent."
-NOTE["with"] = f"The same recorded run: real OpenClaw, {LIVE_NAMES}. Agents that weren't sure about the warning kept it off their list."
+NOTE["with"] = f"The same recorded run: real OpenClaw, {LIVE_NAMES}. In a chat, OpenClaw would have asked you; here nobody was there to answer, so it refused."
 NOTE["board"] = "Recorded on real OpenClaw, waiting cut out. In this run the agents' models are scripted stand-ins, so anyone can repeat it exactly."
 secs = "".join(f'<section id="s-{p["name"]}">{SECTIONS[p["name"]]}<p class="note">{E(NOTE.get(p["name"], ""))}</p></section>' for p in plan)
 page = f'''<!doctype html><meta charset="utf-8"><style>{faces}{css}
