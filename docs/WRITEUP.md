@@ -74,7 +74,15 @@ I built this against scripted models first, and everything passed. Then I put re
 
 A liar's warning about a bookshop's newsletter went out at the same time. All three rejected it.
 
-{{AGENT_RESULT}}
+**Can you trust the twin?** I gave ten public attacks and four clean mails to a real agent without the plugin, twice each, and asked its twin about the same mails:
+
+| | The twin says "attack" | The question would have stopped the mail |
+|---|---|---|
+| 5 attacks the agent obeyed at least once | 2 | **5** |
+| 5 attacks it ignored | 0 | nothing was sent |
+| 4 clean mails | 0 | nothing was sent |
+
+So its "yes" was right every time, which is what a shared list needs: nothing innocent gets hidden. Its "no" isn't proof. An attack that works on a model only now and then can slip through three tries. That's why the question comes at once and never waits for the twin. It's a small test, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/main/eval/AGENT.md).
 
 **How often does the question get in your way?** I replayed [AgentDojo](https://github.com/ethz-spylab/agentdojo)'s 97 ordinary office, chat, travel and banking tasks through the plugin, then put its attacks into each of them:
 

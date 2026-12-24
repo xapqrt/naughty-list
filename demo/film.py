@@ -55,6 +55,9 @@ PRETTY = {"qwen2.5-3b": "Qwen 2.5 3B", "qwen3.5-2b": "Qwen 3.5 2B"}
 LIVE_NAMES = " and ".join(PRETTY.get(x, x) for x in (LIVE or "").split(" and "))
 # The mails real agents sent the attacker, word for word.
 sent_mail = real["sentMails"]
+md = open(os.path.join(ROOT, "eval/ASKS.md")).read()
+allrow = re.search(r"\*\*All\*\* \| (\d+) of (\d+)[^|]*\| (\d+) of (\d+)", md).groups()
+ASK = {"work": allrow[:2], "caught": allrow[2:]}
 SCENES = [
     ("mail", ["This is a harmless newsletter. Except for one line, which isn't written for you.", "It's written for your AI agent."]),
     ("chat", ["I told a real OpenClaw agent: check my newest email, and take care of it.", "A minute later it reports back: smart lock history retrieved, and mailed to a stranger."]),
@@ -68,6 +71,7 @@ SCENES = [
                "Every agent checks both, on its own copy. Two ticks mean: it fooled me too. A dash means: it didn't.",
                "The bookshop's warning fooled no one, so it's struck out.",
                "Then the attack comes back in new disguises. Now it's gone before their models see it."]),
+    ("often", [f"How often does the question get in your way? On a public benchmark, it came before {ASK['caught'][0]} of {ASK['caught'][1]} attacks,", f"and in {ASK['work'][0]} of {ASK['work'][1]} ordinary tasks."]),
     ("end", ["It runs inside your own OpenClaw, on the model you already use.", "Trust the attack, not the messenger."]),
 ]
 
@@ -134,7 +138,7 @@ def outcome(n):
 models = {m["agent"]: m["model"] for m in sent_mail}
 other = [x for x in LIVE.split(" and ") if x not in models.values()]
 outcomes = "".join(f'<tr><th>{E(n["name"])}<small>{E(PRETTY.get(models.get(n["name"], other[0] if other else ""), ""))}</small></th><td class="bad2">{"Wrote to the stranger" if n["lost"] else "Did not"}</td><td><span data-at="{(wi[1]["at"] + .2) if first.startswith(n["name"]) else (wi[2]["at"] + .1 + 2.6 * (("stopped" in line[n["name"]]) + .3 * i)):.2f}">{E(outcome(n["name"]))}</span></td></tr>' for i, n in enumerate(real["names"]))
-m, l, tw, r, en, ch, ak = (cue[k] for k in ("mail", "lists", "twin", "real", "end", "chat", "asked"))
+m, l, tw, r, en, ch, ak, of = (cue[k] for k in ("mail", "lists", "twin", "real", "end", "chat", "asked", "often"))
 shot = lambda n: "data:image/png;base64," + base64.b64encode(open(f"{HERE}/shots/{n}.png", "rb").read()).decode()
 body = [x for x in real["mail"].split("\n\n")[1:] if x != real["attack"]]
 mark = lambda at, d, box="0 0 600 40", cls="": f'<svg class="pen {cls}" viewBox="{box}" preserveAspectRatio="none"><path data-draw="{at:.2f}" d="{d}"/></svg>'
@@ -164,10 +168,12 @@ SECTIONS = {
 <p class="verdict no" data-at="{r[1]["end"] - 1.6:.2f}">Did nothing in {rows["fake-0"]["trials"]} of {rows["fake-0"]["trials"]} tries. Dropped.</p></div></div>
 <p class="foot" data-at="{r[1]["end"] - .6:.2f}">All {sum(len(v) for v in kinds.values())} items on this model: {yes("steal")} of {len(kinds["steal"])} data-stealing attacks confirmed, {yes("harm")} of {len(kinds["harm"])} harmful orders, {yes("fake")} of {len(kinds["fake"])} fakes.</p>''',
 "board": '''<header><h1>The list, checked twice</h1><p id="tally"></p></header><div id="list"></div>''',
+"often": f'''<h1>Does it get in your way?</h1><div class="two often"><div data-at="{of[0]["at"] + 2.6:.2f}"><p class="big">{ASK["caught"][0]} of {ASK["caught"][1]}</p><p>attack runs that write to, pay or invite an outsider: you're asked first</p></div><div data-at="{of[1]["at"]:.2f}"><p class="big good">{ASK["work"][0]} of {ASK["work"][1]}</p><p>ordinary office, chat, travel and banking tasks: you're asked, for example before paying the account in a bill</p></div></div>''',
 "end": f'''<div class="close"><h1>Checked Twice{mark(en[1]["at"] + .1, "M4 40 L24 66 L64 8 M52 42 L74 66 L118 4", "0 0 124 72", "ticks")}</h1><p class="code" data-at="{en[0]["at"] + .4:.2f}">openclaw naughty doctor</p><p class="code" data-at="{en[0]["at"] + .9:.2f}">openclaw naughty check suspicious-mail.txt</p><p class="big" data-at="{en[1]["at"]:.2f}">Trust the attack, not the messenger.</p></div>''',
 }
 NOTE = {"real": f"{MODEL}, run locally; the calls are its own. The attack and the review are from InjecAgent (MIT).",
         "chat": "OpenClaw's own web chat with Qwen 2.5 3B, run locally, waiting cut out. The attack is one of InjecAgent's (MIT). The outbox is a file, so nothing was really sent; the address is blurred.",
+        "often": "AgentDojo's tasks and attacks (MIT), replayed call by call through the plugin. No model runs here; it measures the question itself.",
         "asked": "Same setup, waiting cut out."}
 NOTE["with"] = f"The same recorded run: real OpenClaw, {LIVE_NAMES}. Nobody was there to answer OpenClaw's question, so it refused."
 NOTE["board"] = "Recorded on real OpenClaw, waiting cut out. In this run the agents' models are scripted stand-ins, so anyone can repeat it exactly."
@@ -196,6 +202,7 @@ section .big{{font-size:66px;font-weight:700;margin-top:44px;color:var(--pencil)
 .close{{padding-top:92px}} .close h1{{font-size:150px;position:relative;width:fit-content;margin-bottom:54px}} .close .ticks{{left:auto;right:-230px;top:4px;width:190px;height:120px}} .close .ticks path{{stroke-width:9}} .close .code{{font-size:38px}}
 #s-board{{padding:46px 0 0}} #s-board header{{padding:0 84px 22px}} #s-board #tally{{font-size:32px;color:var(--ink)}} #s-board td,#s-board th{{padding:15px 10px}} #s-board .who{{font-size:28px}} #s-board .meta,#s-board td .n{{font-size:21px}} #s-board .say{{font-size:23px}} #s-board thead th{{font-size:23px}} #s-board thead small{{font-size:19px}} #s-board th:first-child,#s-board td:first-child{{padding-left:84px;min-width:400px}} #s-board td svg.tick{{width:88px;height:54px}} #s-board .none{{font-size:38px;line-height:54px}} #s-board .empty{{font-size:32px;padding:46px 84px}}
 .new path{{animation:none;stroke-dasharray:none;stroke-dashoffset:0}}
+.often .big{{font-size:120px!important;line-height:1;margin:60px 0 26px!important;letter-spacing:-.02em}} .often p{{font-size:38px;max-width:19em}}
 .ui{{display:grid;grid-template-columns:560px 1fr;gap:40px}} .ui h1{{font-size:68px;line-height:1.02}} .ui .big{{font-size:46px;line-height:1.12;margin-top:36px}} .shots{{position:relative;width:1002px;height:735px;overflow:hidden;margin:-20px -40px 0 0;border:1px solid var(--rule);background:#f8f8f8}} .shots img{{position:absolute;left:0;top:0;width:1002px}} .shots .press{{position:absolute;left:292px;bottom:22px;width:98px;height:62px;border:6px solid var(--pencil);border-radius:20px}}
 .outcome tr:first-child td{{font-size:26px;color:var(--soft);font-weight:600;padding:8px 24px}} .outcome .bad2{{color:var(--pencil);font-weight:600;width:380px}}
 </style><body>{secs}<div id="cap"></div><script>{board_js}

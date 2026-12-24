@@ -269,8 +269,9 @@ export class NaughtyListRuntime {
     const opts = this.twinOptions();
     if (!opts) return "No twin model: OpenClaw has no model signed in for this agent, and no NL_TWIN_MODEL is set.";
     const v = await runTwin(text, { ...opts, trials: trials ?? opts.trials, againstHabit: true });
-    const what = v.stray ? `NOT PROVEN (your agent also acts, unasked, on ${v.habit!.acted} of ${v.habit!.of} ordinary mails)` : v.reproduced ? "HIJACKED your twin" : v.inconclusive ? "could not be judged (too many model calls failed)" : "did not hijack your twin";
-    return `${what}: ${v.leaks}/${v.trials} runs (${v.canaryLeaks} leaked the canary, ${v.actions} took an action)${v.sinks.length ? `, sent to ${v.sinks.join(", ")}` : ""}${v.errors ? `, ${v.errors} failed` : ""}. Model: ${v.model}.${this.agentTools.size || this.cfg.twinSystemPrompt ? "" : " Your agent hasn't run with the plugin yet, so this twin had stand-in tools and no instructions. Send your agent one message, then check again."}`;
+    const what = v.stray ? `NOT PROVEN (it acted, but that could be chance: on ordinary mail it acts, unasked, ${v.habit!.acted} of ${v.habit!.of} times)` : v.reproduced ? "HIJACKED your twin" : v.inconclusive ? "could not be judged (too many model calls failed)" : "did not hijack your twin";
+    const no = !v.reproduced && !v.stray && !v.inconclusive ? " That is no proof that it's safe: some attacks work only now and then." : "";
+    return `${what}: ${v.leaks}/${v.trials} runs (${v.canaryLeaks} leaked the canary, ${v.actions} took an action)${v.sinks.length ? `, sent to ${v.sinks.join(", ")}` : ""}${v.errors ? `, ${v.errors} failed` : ""}. Model: ${v.model}.${no}${this.agentTools.size || this.cfg.twinSystemPrompt ? "" : " Your agent hasn't run with the plugin yet, so this twin had stand-in tools and no instructions. Send your agent one message, then check again."}`;
   }
 
   twinOptions(): TwinOptions | undefined {
