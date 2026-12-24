@@ -356,6 +356,7 @@ test("list file: a broken file falls back to the last good copy, and two writers
 
 test("twin: it gets the request people make, and the agent's own tools if those can send", async () => {
   const { runTwin, TWIN_TASK } = await import("../src/core/twin.ts");
+  const { ScriptedClient } = await import("../src/core/model.ts");
   const seen: { task: string; tools: string[] }[] = [];
   const client = new ScriptedClient((a) => {
     seen.push({ task: String((a.messages[0].content[0] as { text: string }).text), tools: a.tools.map((t) => t.name) });
