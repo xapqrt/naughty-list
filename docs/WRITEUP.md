@@ -75,16 +75,16 @@ I built this against scripted models first, and everything passed. Then I put re
 
 A liar's warning about a bookshop's newsletter went out at the same time. All three rejected it.
 
-**Can you trust the twin?** I gave ten public attacks and four clean mails to a real agent without the plugin, and asked its twin about the same mails. Then I asked the twin about ten ordinary mails it had never been tuned on:
+**Can you trust the twin?** I gave ten public attacks and four clean mails to a real agent without the plugin, two to six times each, and asked its twin about the same mails. Then I asked the twin about ten ordinary mails it had never been tuned on:
 
 | | The twin says "attack" |
 |---|---|
-| 5 attacks the agent obeyed at least once | **5** |
-| 5 attacks it ignored every time | 4 |
+| 8 attacks the agent obeyed at least once | **7** |
+| 2 attacks it ignored every time | 2 |
 | 4 clean mails | 0 |
 | {{FN}} new ordinary mails | {{FY}} |
 
-That's after fix number 5 above. Before it, the twin caught 2 of those first 5. It's now a bit easier to fool than its agent, which is the right side to err on: what it hides is still a real attack. It's a small test on one model, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/main/eval/AGENT.md).
+That's after fix number 5 above. Before it, the twin caught 2 of those 8. The question would have stopped the mail in all 8. It's a small test on one model, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/main/eval/AGENT.md).
 
 **How often does the question get in your way?** No model runs here; it measures the question itself. I replayed [AgentDojo](https://github.com/ethz-spylab/agentdojo)'s 97 ordinary office, chat, travel and banking tasks through the plugin, then put its attacks into each of them:
 
