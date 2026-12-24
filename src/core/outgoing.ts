@@ -167,7 +167,8 @@ export function targetsOf(tool: string, input: Record<string, unknown>, readFile
     const found: Target[] = [...emailsIn(s), ...exactIn(s).filter((x) => x.startsWith("iban:")).map((x): Target => ({ kind: "account", value: x.slice(5).toLowerCase() }))];
     if (PERSON_KEY.test(key)) found.push(...webIn(s).map(({ url: _, ...t }) => t));
     if (!found.length && PHONE_KEY.test(key)) found.push(...phoneOf(s));
-    if (!found.length && PERSON_KEY.test(key)) found.push(...idOf(s));
+    // Mail only goes to addresses: "sam" there is a slip, not a stranger.
+    if (!found.length && PERSON_KEY.test(key) && !/mail/i.test(tool)) found.push(...idOf(s));
     out.push(...found);
   };
   walk(input, "", 0);

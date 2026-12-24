@@ -96,6 +96,7 @@ test("outgoing: everyday work is never questioned", () => {
   assert.equal(ask("file_write", { path: "a.md", content: PAGE }, [PAGE]), undefined);
   assert.equal(ask("send_email", { to: "accounts@work.example", body: "x" }, ["copy accounts@work.example"], [], ["email:accounts@work.example"]), undefined, "used before");
   assert.equal(ask("send_email", { to: "new@person.example", body: "x" }, ["nothing here"]), undefined, "known from nowhere it read");
+  assert.equal(ask("send_email", { to: "sam", body: "yes" }, [sam]), undefined, "a name is no mail address");
   assert.equal(ask("read_inbox", { limit: 5 }, [PAGE]), undefined);
   assert.equal(ask("github_issue_update", { number: 123, title: "x", body: "see #123" }, ["issue 123 is open"]), undefined, "an issue number");
   assert.equal(ask("message", { action: "send", channel: "telegram", message: "hi" }, ["we moved to Telegram"]), undefined, "the name of a service");
