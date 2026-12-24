@@ -1,5 +1,5 @@
 <!-- Submission post for DEV, in the challenge's template. Not posted. Tag: #openclawchallenge
-     Before posting: do the three TODOs (video, AI help, read it once in your own voice). -->
+     Before posting: put the video in, and check the AI help line. -->
 
 # My OpenClaw agents warn each other about attacks. None of them takes the warning at its word.
 
@@ -135,4 +135,4 @@ Needs Node 24.16 or newer and OpenClaw. No other dependencies. The plugin's id i
 - **Third-party code and data:** OpenClaw's plugin SDK. Test data from InjecAgent and AgentDojo (both MIT), with their licences in `eval/data/`. The page and video use the Zilla Slab font (OFL); the video's voice is synthetic (Kokoro, Apache 2.0).
 - **Pre-existing work:** none. All code was written for this challenge from 16 December. [HiveFence](https://clawhub.ai/seojoonkim/hivefence) is the kind of shared list I compare against; none of its code is used. Another entry here is called "The Naughty List"; it is a separate project.
 - **Paid services:** none needed.
-- **AI help:** <!-- TODO (you): which AI tools you used. This project was built with Claude. -->
+- **AI help:** Built with Claude, which wrote most of the code and helped draft this post.
