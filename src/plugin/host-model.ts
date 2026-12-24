@@ -6,7 +6,7 @@
 // simple-completion runtime prepares the agent's configured model and auth;
 // this adapter turns the twin's messages into that runtime's format and back.
 // No key ever passes through the plugin.
-import type { Block, CompleteArgs, Completion, ModelClient, Msg } from "../core/model.ts";
+import { requestTimeoutMs, type Block, type CompleteArgs, type Completion, type ModelClient, type Msg } from "../core/model.ts";
 
 /** The two host functions this adapter needs (injected in tests). */
 export type HostSdk = {
@@ -80,7 +80,7 @@ export class HostModelClient implements ModelClient {
   private prepared = new Map<string, Promise<HostPrepared>>();
   private lastId = "openclaw/agent-model";
   timeoutMs: number;
-  constructor(cfg: unknown, agentId: () => string | undefined = () => undefined, sdk?: HostSdk, timeoutMs = 90_000) {
+  constructor(cfg: unknown, agentId: () => string | undefined = () => undefined, sdk?: HostSdk, timeoutMs = requestTimeoutMs(90_000)) {
     this.cfg = cfg;
     this.agentId = agentId;
     this.sdk = sdk;
@@ -89,6 +89,13 @@ export class HostModelClient implements ModelClient {
   /** "provider/model" once the agent's model has been prepared. */
   get id(): string {
     return this.lastId;
+  }
+  /** The agent and its configured model: known before the first answer, and the same in every process. */
+  get key(): string {
+    const agents = (this.cfg as { agents?: { defaults?: { model?: unknown }; list?: { id?: string; model?: unknown }[] } } | undefined)?.agents;
+    const id = this.agentId() ?? "main";
+    const own = Array.isArray(agents?.list) ? agents.list.find((a) => a?.id === id)?.model : undefined;
+    return `host|${id}|${JSON.stringify(own ?? agents?.defaults?.model ?? "")}`;
   }
   private prepare(agentId: string | undefined): Promise<HostPrepared> {
     const key = agentId ?? "";

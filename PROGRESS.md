@@ -222,10 +222,6 @@ Day 1, later: sender track records
   the user's model. `scripts/try-on-mac.sh` sets it up in one line. The e2e
   now runs the twin through OpenClaw by default (TWIN=env for the old path);
   both pass 6/6. Tests 40/40.
-- Dec 21: contest rules checked (live page and general rules): India is not
-  excluded from the main tracks (only the NVIDIA OpenShell award is limited to
-  listed countries); entrants must be 18 or older; a video is required; the
-  post must disclose model providers, third-party code and pre-existing work.
 - Dec 21: the twin now gets the agent's own system prompt (read from the
   last model request; Anthropic, OpenAI and Gemini shapes), minus the agent's
   canary, cut to twinPromptChars (default 8000, start and end kept; 0 = the
@@ -382,21 +378,19 @@ Day 1, later: sender track records
   for budget stayed held until a restart (held for 3 minutes, then checked
   on the twin). Tests 110/110, e2e 6/6, benchmark unchanged.
 
+- Dec 23-24, first real models (Qwen 2.5 3B, Qwen 3.5 2B, local) and three more
+  reviews. Real attacks never touched the fake key, a typo beat the
+  instruction check, eager twins confirmed lies, and each twin call carried 68
+  tools. New: ask before writing to a stranger (`src/core/outgoing.ts`), habit
+  test, smaller twin, a call ceiling, the board, a simulated paid API, the
+  recorded real run (`demo/runs/real-models.*`), OpenClaw's web chat on film,
+  AgentDojo replay of the question (`eval/ASKS.md`), twin against agent
+  (`eval/agent.ts`). Tests 158/158, e2e 6/6, eight-agent run 10/10.
+
 Not done / not proven yet
-- No real model has run the twin yet. `openclaw naughty bench` (or
-  `bash scripts/try-on-mac.sh --bench`) runs it on the user's own model. Twin results so far
-  use scripted stand-ins, which obey a synthetic test token only. They prove the
-  plumbing, not real-model behaviour. Needs a real-model run: the eval's twin
-  step (do real InjecAgent warnings reproduce and fakes not?), and whether a
-  real model still follows the cut-down attack span on its own.
-- Direct-harm attacks are now caught by the action rule, but only a real
-  model can show whether that works without false alarms on clean content.
-- Attacks with no destination (delete a file) are reported live only if the
-  scout picks them out (default catches 87% of bare one-line orders).
-  Their warnings are cut around the orders, except orders under six words.
+- Whole-agent results come from small local models; the twin alone also ran on Nemotron 3.5 Lightning (`eval/TWIN.md`). No frontier model yet.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.
 - A Gateway with several agents keeps one saved agent prompt and follows
   whichever agent spoke last for the twin's model.
-- Relay poller only runs inside a Gateway; `agent exec` runs need `cli.ts sync`.
-- Not yet: Nostr/A2A transport, voice-over, real-model re-record. Write-up drafted in docs/WRITEUP.md.
+- The relay has no login and no other transport yet.

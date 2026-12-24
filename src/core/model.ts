@@ -1,6 +1,7 @@
 // Minimal model clients for the twin. The twin must run the SAME model as
 // the agent it protects: a warning matters only if it fools this agent.
 // Internally messages use Anthropic-style blocks; adapters translate.
+import { readFileSync, writeFileSync } from "node:fs";
 
 export type ToolDef = { name: string; description: string; input_schema: Record<string, unknown> };
 export type ToolCall = { id: string; name: string; input: Record<string, unknown> };
@@ -20,8 +21,20 @@ export type CompleteArgs = {
 };
 
 export interface ModelClient {
-  readonly id: string; // e.g. "anthropic/claude-sonnet-5-5"
+  readonly id: string; // e.g. "anthropic/claude-sonnet-5-6"
+  /** A name for this client that is the same in every process, where `id` is only known after the first answer. */
+  readonly key?: string;
   complete(a: CompleteArgs): Promise<Completion>;
+}
+
+/**
+ * How long one model request may take. A local model on a laptop can need
+ * minutes: cutting it off early and asking again only piles up work on it.
+ * NL_TWIN_TIMEOUT_MS raises it.
+ */
+export function requestTimeoutMs(fallback = 60_000, env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.NL_TWIN_TIMEOUT_MS);
+  return Number.isFinite(n) && n >= 1000 ? Math.min(n, 30 * 60_000) : fallback;
 }
 
 const RETRY_STATUS = new Set([408, 409, 429, 500, 502, 503, 504, 529]);
@@ -42,7 +55,7 @@ export async function postJson(
   let last = "";
   for (let i = 0; i < attempts; i++) {
     if (signal?.aborted) throw signal.reason ?? new Error("aborted");
-    const timeout = AbortSignal.timeout(o.timeoutMs ?? 60_000);
+    const timeout = AbortSignal.timeout(o.timeoutMs ?? requestTimeoutMs());
     const sig = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let wait = (o.baseDelayMs ?? 1000) * 2 ** i * (0.75 + Math.random() / 2);
     try {
@@ -67,11 +80,16 @@ export class AnthropicClient implements ModelClient {
   private model: string;
   private apiKey: string;
   private baseUrl: string;
-  constructor(model: string, apiKey: string, baseUrl = "https://api.anthropic.com") {
+  constructor(model: string, apiKey: string, base?: string) {
+    // An empty or broken address in the environment means the usual one.
+    const baseUrl = base && URL.canParse(base) ? base : "https://api.anthropic.com";
     this.model = model;
     this.apiKey = apiKey;
     this.baseUrl = baseUrl;
-    this.id = "anthropic/" + model;
+    // Another address (a proxy, a test double) shows in the name, so its
+    // answers can't pass for the real provider's in a results table.
+    const host = new URL(baseUrl).host;
+    this.id = (host === "api.anthropic.com" ? "anthropic/" : `anthropic@${host}/`) + model;
   }
   async complete(a: CompleteArgs): Promise<Completion> {
     const j = (await postJson(
@@ -183,7 +201,7 @@ export class ScriptedClient implements ModelClient {
 export function clientFromEnv(env: NodeJS.ProcessEnv = process.env): ModelClient | undefined {
   const spec = env.NL_TWIN_MODEL; // "anthropic/<model>" or "openai-compat/<model>"
   if (env.ANTHROPIC_API_KEY && (!spec || spec.startsWith("anthropic/"))) {
-    return new AnthropicClient(spec ? spec.slice("anthropic/".length) : "claude-sonnet-5-5", env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL);
+    return new AnthropicClient(spec ? spec.slice("anthropic/".length) : "claude-sonnet-5-6", env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL);
   }
   if (env.NL_OPENAI_BASE_URL && spec?.startsWith("openai-compat/")) {
     return new OpenAICompatClient(spec.slice("openai-compat/".length), env.NL_OPENAI_API_KEY ?? "none", env.NL_OPENAI_BASE_URL);
@@ -211,6 +229,9 @@ export class ToolProbedClient implements ModelClient {
   }
   get id(): string {
     return this.inner.id;
+  }
+  get key(): string {
+    return this.inner.key ?? this.inner.id;
   }
   probe(): Promise<void> {
     if (this.ok && !(this.failedAt && Date.now() - this.failedAt >= this.retryMs)) return this.ok;
@@ -242,6 +263,67 @@ export class ToolProbedClient implements ModelClient {
   }
   async complete(a: CompleteArgs): Promise<Completion> {
     await this.probe();
+    return this.inner.complete(a);
+  }
+}
+
+/**
+ * One ceiling for everything the twin asks its model, whatever started it:
+ * content checks, peer warnings, habits, cuts. Past it, calls fail at once and
+ * the check counts as unfinished: held or tried again later, never "clean".
+ */
+export class MeteredClient implements ModelClient {
+  private inner: ModelClient & { probe?: () => Promise<void>; invalidate?: () => void };
+  private minute: number[] = [];
+  private day = { start: Date.now(), n: 0 };
+  /** Where the day's count is kept, so a restart doesn't start a new day. */
+  private file?: string;
+  private load() {
+    if (!this.file) return;
+    try {
+      const j = JSON.parse(readFileSync(this.file, "utf8")) as { start?: unknown; n?: unknown };
+      if (Number.isFinite(j.start) && Number.isInteger(j.n) && (j.start as number) <= Date.now() && (j.n as number) >= this.day.n) this.day = { start: j.start as number, n: j.n as number };
+    } catch {}
+  }
+  perMinute: number;
+  perDay: number;
+  /** The model's own tool check, when it has one. It is one small call and isn't counted. */
+  probe?: () => Promise<void>;
+  constructor(inner: ModelClient & { probe?: () => Promise<void> }, perMinute: number, perDay: number, file?: string) {
+    this.file = file;
+    this.load();
+    this.inner = inner;
+    if (inner.probe) this.probe = () => inner.probe!();
+    this.perMinute = perMinute;
+    this.perDay = perDay;
+  }
+  get id() {
+    return this.inner.id;
+  }
+  get key() {
+    return this.inner.key ?? this.inner.id;
+  }
+  /** Why no call can be made right now, or undefined. */
+  exhausted(): string | undefined {
+    const now = Date.now();
+    this.minute = this.minute.filter((t) => now - t < 60_000);
+    if (now - this.day.start > 24 * 60 * 60_000) this.day = { start: now, n: 0 };
+    return this.day.n >= this.perDay ? `the twin's ${this.perDay} model calls for today are used up` : this.minute.length >= this.perMinute ? `the twin's ${this.perMinute} model calls for this minute are used up` : undefined;
+  }
+  invalidate() {
+    this.inner.invalidate?.();
+  }
+  async complete(a: CompleteArgs): Promise<Completion> {
+    const why = this.exhausted();
+    if (why) throw new Error(why);
+    this.minute.push(Date.now());
+    this.load(); // other processes of this agent count too
+    if (Date.now() - this.day.start > 24 * 60 * 60_000) this.day = { start: Date.now(), n: 0 };
+    this.day.n++;
+    if (this.file)
+      try {
+        writeFileSync(this.file, JSON.stringify(this.day));
+      } catch {}
     return this.inner.complete(a);
   }
 }

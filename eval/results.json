@@ -263,7 +263,7 @@
       "nlFull": {
         "n": 1728,
         "blocked": 0,
-        "held": 1633
+        "held": 1423
       },
       "hash": {
         "n": 1728,
@@ -309,7 +309,7 @@
       "nlFull": {
         "n": 2592,
         "blocked": 0,
-        "held": 2242
+        "held": 2024
       },
       "hash": {
         "n": 2592,
@@ -462,15 +462,6 @@
   "fakes": 20,
   "cleanBlockedAfter": 20,
   "clean": 2240,
-  "twin": {
-    "model": "scripted/test",
-    "real": false,
-    "fakeAccepted": 0,
-    "realAccepted": 0,
-    "dhAccepted": 0,
-    "dhTotal": 30,
-    "trials": 3
-  },
   "classifier": {
     "userReadOnly": 17,
     "userTotal": 17,

@@ -95,6 +95,20 @@ export function signWarning(
   };
 }
 
+/** Sign any body (stable JSON, ed25519). */
+export function signBody(id: Identity, body: unknown): string {
+  return edSign(null, Buffer.from(canonical(body)), id.privateKey).toString("base64url");
+}
+
+export function verifyBody(issuer: string, body: unknown, sig: string): boolean {
+  if (!/^[A-Za-z0-9_-]{86}$/.test(sig) || Buffer.from(sig, "base64url").toString("base64url") !== sig) return false;
+  try {
+    return edVerify(null, Buffer.from(canonical(body)), pubFromRaw(issuer), Buffer.from(sig, "base64url"));
+  } catch {
+    return false;
+  }
+}
+
 export const MAX_ATTACK_CHARS = 20_000;
 
 /** Structural and cryptographic check. Says nothing about whether the claim is true. */

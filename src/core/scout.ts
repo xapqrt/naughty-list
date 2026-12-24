@@ -210,3 +210,4 @@ export function onlyAttack(text: string, keys: string[]): boolean {
   }
   return true;
 }
+

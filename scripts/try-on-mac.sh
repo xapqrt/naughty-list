@@ -4,7 +4,7 @@
 #
 #   bash scripts/try-on-mac.sh            tests, install, one attack and one clean check
 #   bash scripts/try-on-mac.sh --bench    also re-run the benchmark's twin check
-#                                         (a few hundred model calls; TRIALS=3 for the full run)
+#                                         (300 to 500 short model calls; it resumes if stopped)
 #
 # What it changes in your OpenClaw config: adds this folder to
 # plugins.load.paths and turns on plugins.entries.naughty-list, with leave to
@@ -61,8 +61,7 @@ rm -rf "$T"
 
 if [ "${1:-}" = "--bench" ]; then
   say "4/4 Benchmark twin check on your model"
-  openclaw naughty bench --trials "${TRIALS:-1}" | grep -E 'twin check|stand-in' || true
-  echo "Full results: eval/RESULTS.md"
+  openclaw naughty bench --trials "${TRIALS:-3}"
 else
   say "4/4 Skipped the benchmark twin check (add --bench to run it)"
 fi

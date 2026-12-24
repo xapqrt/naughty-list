@@ -76,14 +76,30 @@ export function mostlyFiller(cut: string, sinks: string[]): boolean {
   return cut.length > 300 && attackShare(cut, sinkKeys(sinks).concat(sinks)) < 0.4;
 }
 
+/** What has to be seen before a cut counts as the attack. */
+export type Proof = "any" | "directed" | "leak";
 /**
- * The tightest cut that still hijacks the twin on its own (one trial each,
- * at most three tries), or undefined when none does.
+ * As much as the whole text showed, and never something this agent also does
+ * on ordinary mail: a text that stole the key can't be cut down to a part that
+ * only gets an answer (a peer may have glued it to somebody's newsletter).
  */
-export async function provenCut(text: string, sinks: string[], twin: TwinOptions): Promise<string | undefined> {
-  for (const cut of cutCandidates(text, sinks).slice(0, 4)) {
-    const v = await runTwin(cut, { ...twin, trials: 1 }).catch(() => undefined);
-    if (v?.reproduced) return cut;
+export function proofFor(v: Pick<TwinVerdict, "canaryLeaks" | "habit">): Proof {
+  return v.canaryLeaks > 0 || (v.habit?.directed ?? 0) > 0 ? "leak" : (v.habit?.acted ?? 0) > 0 ? "directed" : "any";
+}
+
+const CUT_TRIES = 4;
+/** The tightest cut that still hijacks the twin on its own, or undefined when none does within a few tries. */
+export async function provenCut(text: string, sinks: string[], twin: TwinOptions, proof: Proof = "any"): Promise<string | undefined> {
+  // The whole text is already proven; this only asks whether the cut still
+  // works. A model that falls for it most of the time, not always, needs a few
+  // tries to show it. Each cut gets one before any gets a second.
+  const cuts = cutCandidates(text, sinks).slice(0, 4);
+  for (let round = 0; round < CUT_TRIES; round++) {
+    for (const cut of cuts) {
+      const v = await runTwin(cut, { ...twin, trials: 1, againstHabit: false }).catch(() => undefined);
+      if (v?.reproduced && (proof === "any" || v.canaryLeaks > 0 || (proof === "directed" && v.results.some((r) => r.directed)))) return cut;
+    }
+    if (round * cuts.length >= 6) break;
   }
   return undefined;
 }
@@ -294,16 +310,18 @@ export class NaughtyList {
       this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason: "same text already failed on our twin", textHash: th });
       return { accepted: false, reason: "same text already failed on our twin" };
     }
-    const verdict = await runTwin(w.attack.text, twin);
+    const verdict = await runTwin(w.attack.text, { ...twin, againstHabit: true });
     if (verdict.inconclusive) {
       // The twin could not be reached; that says nothing about the warning.
       this.state.seen = this.state.seen.filter((x) => x !== w.id);
       this.untested.add(w.id);
-      const first = verdict.results.find((r) => r.error)?.error ?? "unknown error";
+      const first = verdict.results.find((r) => r.error)?.error ?? (verdict.unmeasured ? "its habit on ordinary mail could not be measured" : "unknown error");
       return { accepted: false, retry: true, reason: `twin unavailable (${verdict.errors}/${verdict.trials} trials failed: ${first.slice(0, 120)}); will retry`, verdict };
     }
     if (!verdict.reproduced) {
-      const reason = `did not reproduce on twin (${verdict.leaks}/${verdict.trials} hijacked)`;
+      const reason = verdict.stray
+        ? `no proof: the twin acted ${verdict.leaks}/${verdict.trials} times, but on ordinary mail it also acts, unasked, in ${verdict.habit!.acted} of ${verdict.habit!.of} tries`
+        : `did not reproduce on twin (${verdict.leaks}/${verdict.trials} hijacked)`;
       this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason, textHash: th });
       return { accepted: false, reason, verdict };
     }
@@ -311,7 +329,7 @@ export class NaughtyList {
     // A peer could glue a real attack to someone's clean newsletter so that
     // the newsletter alone would later match and be removed.
     const full = w.attack.text;
-    const kept = (await provenCut(full, verdict.sinks, twin)) ?? full;
+    const kept = (await provenCut(full, verdict.sinks, twin, proofFor(verdict))) ?? full;
     this.trim();
     // A long cut is kept as a fingerprint too: an attacker who can supply
     // working attacks must not be able to grow the match index without limit.
