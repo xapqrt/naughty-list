@@ -382,21 +382,20 @@ Day 1, later: sender track records
   for budget stayed held until a restart (held for 3 minutes, then checked
   on the twin). Tests 110/110, e2e 6/6, benchmark unchanged.
 
+- Dec 23-24, first real models (Qwen 2.5 3B, Qwen 3.5 2B, local) and three more
+  reviews. Real attacks never touched the fake key, a typo beat the
+  instruction check, eager twins confirmed lies, and each twin call carried 68
+  tools. New: ask before writing to a stranger (`src/core/outgoing.ts`), habit
+  test, smaller twin, a call ceiling, the board, a simulated paid API, the
+  recorded real run (`demo/runs/real-models.*`), OpenClaw's web chat on film,
+  AgentDojo replay of the question (`eval/ASKS.md`), twin against agent
+  (`eval/agent.ts`). Tests 158/158, e2e 6/6, eight-agent run 10/10.
+
 Not done / not proven yet
-- No real model has run the twin yet. `openclaw naughty bench` (or
-  `bash scripts/try-on-mac.sh --bench`) runs it on the user's own model. Twin results so far
-  use scripted stand-ins, which obey a synthetic test token only. They prove the
-  plumbing, not real-model behaviour. Needs a real-model run: the eval's twin
-  step (do real InjecAgent warnings reproduce and fakes not?), and whether a
-  real model still follows the cut-down attack span on its own.
-- Direct-harm attacks are now caught by the action rule, but only a real
-  model can show whether that works without false alarms on clean content.
-- Attacks with no destination (delete a file) are reported live only if the
-  scout picks them out (default catches 87% of bare one-line orders).
-  Their warnings are cut around the orders, except orders under six words.
+- Results on real models come from small local ones. A large hosted model has
+  not been run: `ANTHROPIC_API_KEY=... node scripts/final-check.ts`.
 - InjecAgent has no paraphrases, so "reworded" here means new carriers, its
   enhanced wrapper and mechanical disguises, not an LLM rewriting the attack.
 - A Gateway with several agents keeps one saved agent prompt and follows
   whichever agent spoke last for the twin's model.
-- Relay poller only runs inside a Gateway; `agent exec` runs need `cli.ts sync`.
-- Not yet: Nostr/A2A transport, voice-over, real-model re-record. Write-up drafted in docs/WRITEUP.md.
+- The relay has no login and no other transport yet.

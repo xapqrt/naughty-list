@@ -12,9 +12,9 @@ sight from then on, also when it is disguised with invisible characters or
 look-alike letters. If not, the warning is dropped, whoever
 signed it.
 
-- Watch a recorded run: open [`docs/index.html`](docs/index.html)
+- Watch a recorded run, then try to get an attack past it yourself, in your browser: [`docs/index.html`](docs/index.html)
 - Try it on your own OpenClaw: `bash scripts/try-on-mac.sh`
-- Real-model results: [`eval/TWIN.md`](eval/TWIN.md). Matching results: [`eval/RESULTS.md`](eval/RESULTS.md)
+- Results: how often it asks you ([`eval/ASKS.md`](eval/ASKS.md)), what real twins confirm ([`eval/TWIN.md`](eval/TWIN.md)), matching: [`eval/RESULTS.md`](eval/RESULTS.md)
 
 Entry for the DEV/MLH OpenClaw Challenge Round 2 (Clawmas), track "A Clawmas
 Miracle". The plugin id is `naughty-list`; another entry in this challenge has a
