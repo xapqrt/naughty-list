@@ -120,7 +120,7 @@ runs go to your own model provider.
 `twinTask` (for agents that
 handle mail on their own: what you usually ask them; default "take care of it"),
 `trustedTools` (results that count as yours; contacts, memory and skills do),
-`noAnswerMeansNo` false, `twinCallsPerMinute` 60, `twinCallsPerDay` 1500,
+`noAnswerMeansNo` false, `twinCallsPerMinute` 120, `twinCallsPerDay` 1500,
 `shareVerdicts` false.
 
 ## Layout

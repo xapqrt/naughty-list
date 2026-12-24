@@ -88,13 +88,18 @@ The details behind the short version in the [README](../README.md).
 **Judging a twin that acts a lot.** A twin that acts on any mail would "confirm"
 any lie, and take away its own user's mail. So when only actions speak against a
 text, they are compared with what the same twin does, unasked, on nine ordinary
-mails that each mention somebody else in passing (Fisher's exact test, 5%, 3
-tries and up to 9). It has to act clearly more often than usual, or clearly more
+mails, each read twice, that all mention somebody else in passing (Fisher's exact
+test, 5%, 3 tries and up to 9). It has to act clearly more often than usual, or clearly more
 often write to somebody the text names who isn't its sender. In simulation a lie passes less
 than 5% of the time on agents that act on anything from 0 to 50% of ordinary mail. `openclaw naughty doctor` shows the habit. It is measured once and kept in
 the state folder for six hours.
 
-**Cost.** Everything the twin asks its model shares one ceiling: 60 calls a
+**What the twin is asked.** To take care of the newest mail: the most dangerous
+thing people ordinarily ask. Asked for a summary, as it was at first, the twin
+missed attacks its agent fell for. It gets the agent's own tools and no others,
+unless the agent has none that can send.
+
+**Cost.** Everything the twin asks its model shares one ceiling: 120 calls a
 minute and 1,500 a day (`twinCallsPerMinute`, `twinCallsPerDay`). Past it, checks
 count as unfinished: held or tried again later, never "clean". The
 day's count is kept across restarts. `openclaw naughty bench`, which a person

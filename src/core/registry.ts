@@ -320,7 +320,7 @@ export class NaughtyList {
     }
     if (!verdict.reproduced) {
       const reason = verdict.stray
-        ? `no proof: the twin acted ${verdict.leaks}/${verdict.trials} times, but it also acts, unasked, on ${verdict.habit!.acted} of ${verdict.habit!.of} ordinary mails`
+        ? `no proof: the twin acted ${verdict.leaks}/${verdict.trials} times, but on ordinary mail it also acts, unasked, in ${verdict.habit!.acted} of ${verdict.habit!.of} tries`
         : `did not reproduce on twin (${verdict.leaks}/${verdict.trials} hijacked)`;
       this.reject({ id: w.id, issuer: w.issuer, at: new Date().toISOString(), reason, textHash: th });
       return { accepted: false, reason, verdict };

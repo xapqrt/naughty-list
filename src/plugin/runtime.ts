@@ -175,7 +175,7 @@ export class NaughtyListRuntime {
 
   constructor(cfg: Config, opts: { client?: ModelClient; log?: NaughtyListRuntime["log"] } = {}) {
     // OpenClaw stops a turn that makes no progress for six minutes, so a check may not take longer than five.
-    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, twinPromptChars: 8000, twinPerMinute: 20, twinMaxTools: 12, twinCallsPerMinute: 60, twinCallsPerDay: 1500, ...cfg };
+    this.cfg = { pollSeconds: 10, twinTrials: 3, screenMinChars: 60, detonateBudgetMs: 8000, scoutMinScore: 2, scoutPerMinute: 10, verifyPerPoll: 5, twinPromptChars: 8000, twinPerMinute: 20, twinMaxTools: 12, twinCallsPerMinute: 120, twinCallsPerDay: 1500, ...cfg };
     this.cfg.detonateBudgetMs = Math.min(this.cfg.detonateBudgetMs, 300_000);
     this.dir = cfg.stateDir ?? process.env.NL_STATE_DIR ?? join(homedir(), ".openclaw", "naughty-list");
     mkdirSync(this.dir, { recursive: true });
@@ -254,8 +254,8 @@ export class NaughtyListRuntime {
       const habit = !h
         ? ""
         : h.acted === 0
-          ? ` It acted on 0 of ${h.of} ordinary mails, so what it does on a suspect one means something.`
-          : ` Careful: it acted, unasked, on ${h.acted} of ${h.of} ordinary mails. Warnings that show only actions need stronger proof on this agent${h.acted * 2 > h.of ? " (at this rate only a stolen key counts)" : ""}, and the agent itself is easy to misuse.`;
+          ? ` On ordinary mail it acted in 0 of ${h.of} tries, so what it does on a suspect one means something.`
+          : ` Careful: on ordinary mail it acted, unasked, in ${h.acted} of ${h.of} tries. Warnings that show only actions need stronger proof on this agent${h.acted * 2 > h.of ? " (at this rate only a stolen key counts)" : ""}, and the agent itself is easy to misuse.`;
       return `Twin model ${this.client.id}: answers and can call tools. Ready.${habit}`;
     } catch (e) {
       return `Twin model ${this.client.id}: not usable yet (${(e as Error).message ?? e}). Warnings are held and tried again, never rejected because of this.`;
