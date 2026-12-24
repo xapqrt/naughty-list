@@ -98,7 +98,7 @@ export default definePluginEntry({
           .action(async (o: { trials: string; limit?: string }) => {
             if (!rt.client) throw new Error("No twin model: OpenClaw has no model signed in for this agent.");
             const { runTwinEval, report } = (await import(new URL("../../eval/twin.ts", import.meta.url).href)) as typeof import("../../eval/twin.ts");
-            await runTwinEval(rt.client, { trials: Number(o.trials), limit: o.limit ? Number(o.limit) : undefined });
+            await runTwinEval(rt.unmetered ?? rt.client, { trials: Number(o.trials), limit: o.limit ? Number(o.limit) : undefined });
             console.log(report());
           });
       },

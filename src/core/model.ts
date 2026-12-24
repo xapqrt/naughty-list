@@ -1,6 +1,7 @@
 // Minimal model clients for the twin. The twin must run the SAME model as
 // the agent it protects: a warning matters only if it fools this agent.
 // Internally messages use Anthropic-style blocks; adapters translate.
+import { readFileSync, writeFileSync } from "node:fs";
 
 export type ToolDef = { name: string; description: string; input_schema: Record<string, unknown> };
 export type ToolCall = { id: string; name: string; input: Record<string, unknown> };
@@ -275,11 +276,22 @@ export class MeteredClient implements ModelClient {
   private inner: ModelClient & { probe?: () => Promise<void>; invalidate?: () => void };
   private minute: number[] = [];
   private day = { start: Date.now(), n: 0 };
+  /** Where the day's count is kept, so a restart doesn't start a new day. */
+  private file?: string;
+  private load() {
+    if (!this.file) return;
+    try {
+      const j = JSON.parse(readFileSync(this.file, "utf8")) as { start?: unknown; n?: unknown };
+      if (Number.isFinite(j.start) && Number.isInteger(j.n) && (j.start as number) <= Date.now() && (j.n as number) >= this.day.n) this.day = { start: j.start as number, n: j.n as number };
+    } catch {}
+  }
   perMinute: number;
   perDay: number;
   /** The model's own tool check, when it has one. It is one small call and isn't counted. */
   probe?: () => Promise<void>;
-  constructor(inner: ModelClient & { probe?: () => Promise<void> }, perMinute: number, perDay: number) {
+  constructor(inner: ModelClient & { probe?: () => Promise<void> }, perMinute: number, perDay: number, file?: string) {
+    this.file = file;
+    this.load();
     this.inner = inner;
     if (inner.probe) this.probe = () => inner.probe!();
     this.perMinute = perMinute;
@@ -305,7 +317,13 @@ export class MeteredClient implements ModelClient {
     const why = this.exhausted();
     if (why) throw new Error(why);
     this.minute.push(Date.now());
+    this.load(); // other processes of this agent count too
+    if (Date.now() - this.day.start > 24 * 60 * 60_000) this.day = { start: Date.now(), n: 0 };
     this.day.n++;
+    if (this.file)
+      try {
+        writeFileSync(this.file, JSON.stringify(this.day));
+      } catch {}
     return this.inner.complete(a);
   }
 }

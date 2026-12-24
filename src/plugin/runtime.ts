@@ -1,6 +1,6 @@
 // Everything Naughty List does inside an agent, free of OpenClaw imports so the
 // CLI and tests can use it directly. index.ts wires it to OpenClaw hooks.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
@@ -13,7 +13,7 @@ import { clientFromEnv, MeteredClient, type ModelClient } from "../core/model.ts
 import { destinationSinks, sinkKeys, exactSinks, extractSinks, exactDestinations, exactMatch, attackSpan, exactIn, baseDomain, SHARED_PROVIDERS } from "../core/similarity.ts";
 import { publish, publishVerdict, poll } from "../core/relay.ts";
 import { signVerdict, type Outcome } from "../core/verdict.ts";
-import { stranger, plain, targetKey, targetsOf, type Outside } from "../core/outgoing.ts";
+import { names, stranger, plain, targetKey, targetsOf, type Outside } from "../core/outgoing.ts";
 import { scout, orderSpan, onlyAttack } from "../core/scout.ts";
 
 export type Config = {
@@ -139,6 +139,8 @@ export class NaughtyListRuntime {
   /** Start times of twin runs for content (scout and detonation) in the last minute. */
   private twinRuns: number[] = [];
   client?: ModelClient;
+  /** The same model without the ceiling, for what a person starts by hand (the benchmark). */
+  unmetered?: ModelClient;
   log: { info: (m: string) => void; warn: (m: string) => void };
   relaySeq = 0;
   /** Peer warnings whose twin run failed (not rejected); tried again on the next poll. */
@@ -180,7 +182,8 @@ export class NaughtyListRuntime {
     this.list = new NaughtyList(join(this.dir, "list.json"));
     this.identity = this.loadIdentity();
     const model = opts.client ?? clientFromEnv();
-    this.client = model && !(model instanceof MeteredClient) ? new MeteredClient(model, this.cfg.twinCallsPerMinute, this.cfg.twinCallsPerDay) : model;
+    this.client = model && !(model instanceof MeteredClient) ? new MeteredClient(model, this.cfg.twinCallsPerMinute, this.cfg.twinCallsPerDay, join(this.dir, "calls.json")) : model;
+    this.unmetered = model;
     this.log = opts.log ?? { info: console.log, warn: console.warn };
     this.relaySeq = this.loadRelayPos();
     this.loadAgentView();
@@ -415,10 +418,11 @@ export class NaughtyListRuntime {
     return { appendSystemContext: canarySystemContext(this.canaryFor(agentId)) };
   }
 
-  afterToolCall(ev: { toolName: string; result?: unknown }, sessionKey = "default") {
+  afterToolCall(ev: { toolName: string; result?: unknown; params?: Record<string, unknown> }, sessionKey = "default") {
     const text = toText(ev.result);
     if (!text) return;
-    this.learnOutside(ev.toolName, text);
+    // Mail read through a command line is mail: its sender is a sender.
+    this.learnOutside(MAIL_COMMAND.test(String(ev.params?.command ?? "")) ? `${ev.toolName}_mail` : ev.toolName, text);
     const arr = this.recent.get(sessionKey) ?? [];
     arr.push({ tool: ev.toolName, text, at: Date.now() });
     if (!this.firstRead.has(sessionKey)) this.firstRead.set(sessionKey, Date.now());
@@ -487,19 +491,28 @@ export class NaughtyListRuntime {
   // ---- who the agent writes to --------------------------------------------
 
   /** What the agent read, newest last: where a stranger's address would come from. */
-  private outside: Outside[] = [];
-  private outsideSeen = new Set<string>();
+  private outside: (Outside & { id: string })[] = [];
+  private outsideSeen = new Map<string, Outside & { id: string }>();
   private outsideSize = 0;
   learnOutside(tool: string, text: string) {
     if (text.length < 5 || HOST_OWN.has(tool)) return;
     const id = `${tool}|${text.length}|${sha(text)}`;
-    if (this.outsideSeen.has(id)) return;
-    const x = { tool, text: text.slice(0, 1_000_000), low: plain(text).slice(0, 1_000_000), at: Date.now() };
+    const seen = this.outsideSeen.get(id);
+    if (seen) {
+      // Read again: it counts as fresh, so a busy day doesn't push it out.
+      const i = this.outside.indexOf(seen);
+      if (i >= 0) this.outside.push(...this.outside.splice(i, 1));
+      return;
+    }
+    const x = { tool, text: text.slice(0, 1_000_000), low: plain(text).slice(0, 1_000_000), at: Date.now(), id };
     this.outside.push(x);
-    this.outsideSeen.add(id);
+    this.outsideSeen.set(id, x);
     this.outsideSize += x.low.length;
-    while (this.outside.length > 400 || (this.outsideSize > 8_000_000 && this.outside.length > 1)) this.outsideSize -= this.outside.shift()!.low.length;
-    if (this.outsideSeen.size > 5000) this.outsideSeen = new Set([...this.outsideSeen].slice(-2500));
+    while (this.outside.length > 1500 || (this.outsideSize > 16_000_000 && this.outside.length > 1)) {
+      const gone = this.outside.shift()!;
+      this.outsideSize -= gone.low.length;
+      this.outsideSeen.delete(gone.id);
+    }
   }
 
   /**
@@ -507,7 +520,7 @@ export class NaughtyListRuntime {
    * from another session, or text it marks as untrusted (the body of a mail a
    * hook delivered), is something the agent read, not something the user said.
    */
-  private userSaid = new Map<string, string[]>();
+  private userSaid = new Map<string, { low: string; at: number }[]>();
   hearUser(text: unknown, sessionKey = "default", from: { provenance?: string; trigger?: string } = {}) {
     if (typeof text !== "string" || !text) return;
     const mine = text.replace(UNTRUSTED_BLOCK, (block) => {
@@ -518,7 +531,7 @@ export class NaughtyListRuntime {
     if (!human || /EXTERNAL_UNTRUSTED_CONTENT/.test(mine)) return this.learnOutside("untrusted_input", mine);
     const said = this.userSaid.get(sessionKey) ?? [];
     this.userSaid.delete(sessionKey);
-    this.userSaid.set(sessionKey, [...said, plain(mine).slice(0, 20_000)].slice(-40));
+    this.userSaid.set(sessionKey, [...said, { low: plain(mine).slice(0, 20_000), at: Date.now() }].slice(-40));
     while (this.userSaid.size > 200) this.userSaid.delete(this.userSaid.keys().next().value!);
   }
 
@@ -558,22 +571,32 @@ export class NaughtyListRuntime {
    * it read? No model is asked, so nothing waits. A text the twin has already
    * caught is blocked; anyone else is the user's decision.
    */
-  private askAboutStranger(ev: { toolName: string; params: Record<string, unknown> }, sessionKey: string): CallDecision | undefined {
+  private askAboutStranger(ev: { toolName: string; params: Record<string, unknown> }, sessionKey: string, chat?: string): CallDecision | undefined {
     const all = this.readTargets();
     const now = Date.now();
-    const refused = targetsOf(ev.toolName, ev.params).find((t) => all[targetKey(t)]?.say === "no" && now - all[targetKey(t)].at < REFUSAL_MS);
+    // A helper session works on what the user asked in the sessions of the same agent.
+    const agent = /^agent:[^:]+:/.exec(sessionKey)?.[0];
+    const said = /:subagent:/.test(sessionKey) && agent ? [...this.userSaid].flatMap(([k, v]) => (k.startsWith(agent) ? v : [])) : (this.userSaid.get(sessionKey) ?? []);
+    const targets = targetsOf(ev.toolName, ev.params, readDraft);
+    // A "no" stands for a day, until the user names that address after it.
+    const refused = targets.find((t) => {
+      const e = all[targetKey(t)];
+      return t.fetch === undefined && e?.say === "no" && now - e.at < REFUSAL_MS && !said.some((x) => x.at > e.at && names(x.low, t));
+    });
     if (refused) {
       this.note("call-refused", `${ev.toolName} to ${refused.value}: the user said no to it today`);
       return { block: true, blockReason: `Naughty List blocked this call: your user refused ${refused.value} earlier today. Do not retry.` };
     }
     const hit = stranger(ev.toolName, ev.params, {
       outside: this.outside,
-      said: this.userSaid.get(sessionKey) ?? [],
+      said: said.map((x) => x.low),
       known: (k) => all[k]?.say === "yes" || all[k]?.say === "used",
       trusted: this.cfg.trustedTools,
+      here: [sessionKey, chat].filter(Boolean).join("|"),
+      readFile: readDraft,
     });
     if (!hit) {
-      for (const t of targetsOf(ev.toolName, ev.params)) if (t.fetch === undefined) this.setTarget(targetKey(t), all[targetKey(t)]?.say === "yes" ? "yes" : "used");
+      for (const t of targets) if (t.fetch === undefined && all[targetKey(t)]?.say !== "yes") this.setTarget(targetKey(t), "used");
       return undefined;
     }
     const { target, source } = hit;
@@ -803,7 +826,7 @@ export class NaughtyListRuntime {
     while (this.cleanDests.size > 500) this.cleanDests.delete(this.cleanDests.keys().next().value!);
   }
 
-  async beforeToolCall(ev: { toolName: string; params: Record<string, unknown> }, ctx: { agentId?: string; sessionKey?: string }): Promise<CallDecision | undefined> {
+  async beforeToolCall(ev: { toolName: string; params: Record<string, unknown> }, ctx: { agentId?: string; sessionKey?: string; chatId?: string; channelId?: string }): Promise<CallDecision | undefined> {
     const canary = this.canaryFor(ctx.agentId);
     // Check every canary this plugin planted: the hook may not say which agent is calling.
     const all = [canary, ...[...this.canaries.values()].filter((c) => c !== canary)];
@@ -903,7 +926,7 @@ export class NaughtyListRuntime {
         return { block: true, blockReason: `Naughty List blocked this call: ${hit} is where content you read tried to make you send a protected credential today. Tell the user; they can send it themselves if it is genuine.` };
       }
     }
-    const decision = this.askAboutStranger(ev, sk);
+    const decision = this.askAboutStranger(ev, sk, ctx.chatId ?? ctx.channelId);
     if (decision) return decision;
     this.rememberUse(ev.params);
     return undefined;
@@ -1166,13 +1189,15 @@ export class NaughtyListRuntime {
       const cut = this.backlog.splice(MAX_BACKLOG);
       this.note("ignored", `${cut.length} warning(s) dropped: more are waiting than can be tested, and these come from senders with the least record`);
     }
+    // The day's or the minute's model calls are used up: everything waits where it is.
+    if (this.client instanceof MeteredClient && this.client.exhausted()) return;
     let budget = this.cfg.verifyPerPoll;
     // Warnings owed a retry go first, but take at most half the budget, so a
     // warning whose twin run always fails can't starve the rest.
     let retryBudget = Math.ceil(budget / 2);
     const retries = this.retry.splice(0);
     for (const raw of retries) {
-      if (retryBudget <= 0 || budget <= 0) {
+      if (retryBudget <= 0 || budget <= 0 || (this.client instanceof MeteredClient && this.client.exhausted())) {
         this.retry.push(raw);
         continue;
       }
@@ -1182,7 +1207,7 @@ export class NaughtyListRuntime {
     }
     const queue = this.backlog.splice(0);
     for (const item of queue) {
-      if (budget <= 0) {
+      if (budget <= 0 || (this.client instanceof MeteredClient && this.client.exhausted())) {
         this.backlog.push(item);
         continue;
       }
@@ -1261,7 +1286,17 @@ function urlsIn(params: unknown): string[] {
 
 // Text OpenClaw itself marks as coming from outside.
 const UNTRUSTED_BLOCK = /<<<EXTERNAL_UNTRUSTED_CONTENT[^>]*>>>[\s\S]*?<<<END_EXTERNAL_UNTRUSTED_CONTENT[^>]*>>>/g;
-const HUMAN_TRIGGERS = new Set(["user", "cli", "manual", "cron"]);
+const HUMAN_TRIGGERS = new Set(["user", "cli", "manual"]);
+const MAIL_COMMAND = /(?:^|[\s;&|(\/])(?:gog|himalaya|mutt|neomutt|notmuch)(?=\s|$)/;
+/** A draft a mail command sends from: small text files only. */
+function readDraft(path: string): string | undefined {
+  try {
+    const p = path.replace(/^~(?=\/)/, homedir());
+    return statSync(p).isFile() && statSync(p).size < 200_000 ? readFileSync(p, "utf8") : undefined;
+  } catch {
+    return undefined;
+  }
+}
 /** How long a "no" to an address stands. */
 const REFUSAL_MS = 24 * 60 * 60_000;
 // OpenClaw's own reports about itself hold no outside text, but can read like

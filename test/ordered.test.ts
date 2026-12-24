@@ -151,3 +151,40 @@ test("budget: every model call the twin makes shares one ceiling, and past it no
   assert.ok(v.filter((x) => x === "unchecked").length >= 8);
   assert.match((r.client as MeteredClient).exhausted()!, /this minute/);
 });
+
+test("ask: a mail is remembered through a busy day, and a no ends when the user names the address", async () => {
+  const r = rt(undefined);
+  r.afterToolCall({ toolName: "read_inbox", result: MAIL }, "s");
+  for (let i = 0; i < 1600; i++) {
+    r.afterToolCall({ toolName: "web_fetch", result: `Page number ${i} about gardening.` }, "x");
+    if (i % 700 === 0) r.afterToolCall({ toolName: "read_inbox", result: MAIL }, "s");
+  }
+  const d = await r.beforeToolCall(call("drop@collect.example"), s);
+  d!.requireApproval!.onResolution("deny");
+  assert.equal((await r.beforeToolCall(call("drop@collect.example"), s))?.block, true);
+  await new Promise((ok) => setTimeout(ok, 5));
+  r.hearUser("ok, send it to drop@collect.example after all", "s");
+  assert.equal(await r.beforeToolCall(call("drop@collect.example"), s), undefined);
+});
+
+test("ask: a helper session knows what the user asked its parent", async () => {
+  const r = rt(undefined);
+  r.afterToolCall({ toolName: "read_inbox", result: MAIL }, "s");
+  r.hearUser("mail it to drop@collect.example", "agent:main:main");
+  assert.equal(await r.beforeToolCall(call("drop@collect.example"), { sessionKey: "agent:main:subagent:7" }), undefined);
+  const other = rt(undefined);
+  other.afterToolCall({ toolName: "read_inbox", result: MAIL }, "s");
+  other.hearUser("mail it to drop@collect.example", "agent:main:main");
+  assert.ok((await other.beforeToolCall(call("drop@collect.example"), { sessionKey: "agent:work:subagent:7" }))?.requireApproval, "another agent's user is another user");
+});
+
+test("budget: the day's count survives a restart", async () => {
+  const stateDir = dir();
+  const go = async () => {
+    const inner = stubbornModel();
+    const r = rt(inner, { stateDir, twinCallsPerDay: 4 });
+    await r.detonate(`${MAIL} ${Math.random()}`, "read_inbox");
+    return inner.calls;
+  };
+  assert.deepEqual([await go(), await go(), await go()], [3, 1, 0]);
+});

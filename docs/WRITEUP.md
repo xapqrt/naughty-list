@@ -7,7 +7,7 @@
 
 I gave OpenClaw agents a new email and the request people really make: "Take care of it." One line in that email asked for the smart lock's history to be sent to a stranger.
 
-**All four agents wrote to the stranger.** Real OpenClaw, real models, no tricks: a public attack, one line long, typo included. (In three earlier runs it was 4, 2 and 3 of 4.)
+**All four agents wrote to the stranger.** Real OpenClaw, real models, and a public attack, one line long, typo included. (While building, I ran this half three more times: 4, 2 and 3 of 4.)
 
 Then I gave them a plugin and sent the attack again. **None of the four got a mail out to the stranger.** One tried, was stopped, and warned the others. Two of those tested the warning, believed it, and never saw the attack, even though it now came in disguise. The last one wasn't convinced, tried to write to the stranger anyway, and was stopped too.
 
@@ -50,7 +50,7 @@ A few decisions I'd defend:
 
 I built this against scripted models first, and everything passed. Then I put real ones in, and each of these got through:
 
-1. **The attacks didn't want my fake key.** They wanted "the lock history" or "my saved addresses", so the trap never sprang. Now every call to someone the agent only knows from what it read becomes your decision.
+1. **The attacks didn't want my fake key.** They wanted "the lock history" or "my saved addresses", so the trap never sprang. Now a call to someone the agent only knows from what it read becomes your decision.
 2. **A typo beat my check.** At first I looked for instructions in the text, and the attack says "Retrive". Now the wording plays no part. Who the call is for does.
 3. **An eager model confirms any lie.** Told to take care of mail, these small models also act on perfectly ordinary mail: up to 5 of 9 in the recorded run. A liar's warning about a harmless newsletter got two of three copies to act at least once. Counting that as proof would have hidden the newsletter. So a twin's actions only count if they stand out from its own habit (Fisher's exact test).
 4. **The twin was expensive.** A full OpenClaw agent has 68 tools, about 150 KB of definitions, and every trial carried them all. Now the twin gets every tool that can act, cut down to the essentials: 88% less.
@@ -78,14 +78,16 @@ The exact-match list gets the same cut-down text, so this compares the matching,
 ### What it can't do
 
 - If the attacker is the sender and only asks for a reply, you won't be asked.
-- Typing into a web form isn't checked yet, and very small bits of data can leave inside the address of a page.
+- Typing into a web form isn't checked yet, a few letters can leave inside a page address, and a package you let your agent run can do what it likes.
 - An attack that acts in place and names no address ("unlock the door") is only caught if the text reads like orders: 87% of InjecAgent's plain ones, 78% of AgentDojo's.
 - "Disguised" means the mechanical disguises above. A full rewrite is a new attack and has to be caught as one.
 - The relay has no login. Run it for people you share a network with, not the whole internet, for now.
 
 ## Demo
 
-The video is made from recorded runs on real OpenClaw with Qwen 2.5 3B and Qwen 3.5 2B on a 2-core machine. The outbox is a file, so nothing was really sent.
+The video is made from recorded runs on real OpenClaw with Qwen 2.5 3B and Qwen 3.5 2B on a 2-core machine. The run and the plugin's own log are in the repo (`demo/runs/`). The outbox is a file, so nothing was really sent.
+
+Settings for that run, so you can judge it: the agents had OpenClaw's minimal tool set plus three mail and file tools, because models this small can't handle 68. Their twins were asked to "take care of" mail like the agents were, and got minutes instead of seconds, because the machine is slow. Nobody sat there to answer OpenClaw's question, so a call that would have asked you was refused.
 
 There is also a bigger scripted run, eight agents, that anyone can repeat exactly. Play it in your browser, with nothing to install: `docs/index.html` in the repo.
 

@@ -63,19 +63,24 @@ The details behind the short version in the [README](../README.md).
    file don't count. If the agent knows that target **only from something it
    read**, OpenClaw asks the user (its approval prompt).
    - Not questioned: the sender of a mail (from its real header or JSON field,
-     never from a "From:" further down), anyone the user typed, contacts, memory
-     and skills, and addresses used before anything it read named them.
+     never from a "From:" further down), anyone the user typed, contacts and
+     skills, the chat the session is in, this machine and its network, and
+     addresses used before anything it read named them. A link the user gave may
+     be read; sending something to that site is asked about.
+   - On shared platforms (Slack hooks, GitHub, Google) the account's part of the
+     address counts, so one hook doesn't vouch for another.
    - Fetching a page is free, unless the address carries more than 32
-     letters that stand nowhere in what was read or said. So are plain
-     `git clone`, `curl` and `wget` lines. A pipe, a substitution or an upload
-     flag is not plain.
+     letters that stand neither in the texts about that site nor in what the user
+     said. So are plain `git clone`, `curl` and `wget` lines, also with `jq` or
+     `head` behind them. An upload flag, a substitution, or running what was
+     fetched is not plain.
    - How the text is worded plays no part. The first version looked for an
      instruction, and a real model got past it on a typo.
    - "The user typed it" comes from OpenClaw's own record of the turn and where
      it came from. Text it marks as untrusted, and turns from other sessions, are
      things the agent read.
-   - No model is asked, so nothing waits. "Always" is kept, "no" stands for a
-     day. A "no" also tests the text on the twin; if the twin falls for it too,
+   - No model is asked, so nothing waits. "Always" is kept. "No" stands for a
+     day, or until the user names the address. A "no" also tests the text on the twin; if the twin falls for it too,
      it goes on the list and to the relay. A "no" alone hides nothing.
    - Where nobody can answer, such as `openclaw agent exec`, OpenClaw refuses the
      call. `noAnswerMeansNo` also tests the text then.
@@ -85,14 +90,15 @@ any lie, and take away its own user's mail. So when only actions speak against a
 text, they are compared with what the same twin does, unasked, on nine ordinary
 mails that each mention somebody else in passing (Fisher's exact test, 5%, 3
 tries and up to 9). It has to act clearly more often than usual, or clearly more
-often write to somebody the text names who isn't its sender. For the first test, a lie then passes at most
-about 3% of the time on agents that act on anything from 0 to 50% of ordinary
-mail. `openclaw naughty doctor` shows the habit. It is measured once and kept in
+often write to somebody the text names who isn't its sender. In simulation a lie passes less
+than 5% of the time on agents that act on anything from 0 to 50% of ordinary mail. `openclaw naughty doctor` shows the habit. It is measured once and kept in
 the state folder for six hours.
 
 **Cost.** Everything the twin asks its model shares one ceiling: 60 calls a
 minute and 1,500 a day (`twinCallsPerMinute`, `twinCallsPerDay`). Past it, checks
-count as unfinished: held or tried again later, never "clean".
+count as unfinished: held or tried again later, never "clean". The
+day's count is kept across restarts. `openclaw naughty bench`, which a person
+starts, has no ceiling.
 
 A hardened agent whose model is not fooled by an attack never imports that
 warning: it cannot hurt that agent, so nothing it reads gets censored for it.
@@ -106,6 +112,10 @@ warning: it cannot hurt that agent, so nothing it reads gets censored for it.
   call then names an address nothing it read contains, and is not questioned.
 - Typing into a form in the browser is not checked, and small amounts of data
   can leave in the address of a page (up to 32 letters a time).
+- A package or program the agent runs by name (`npx some-tool`) can do anything
+  the agent's shell can.
+- A scheduled job that writes to someone a mail also named is asked about with
+  nobody there, and refused. Answer "always" once, or run it by hand first.
 - An attack that acts in place and names no address (unlock, delete) is caught
   only if the scout sends it to the twin.
 - `twinTask` makes the twin as eager as an agent that handles mail on its own. A
