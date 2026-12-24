@@ -29,7 +29,7 @@ When one agent gets hit, the others should hear about it. The usual way is a sha
 
 Checked Twice replaces the vote with an experiment. A warning says "this text hijacks agents like you", and that's a claim you can test. So each agent makes a throwaway copy of itself, a **twin**: same model, same instructions, fake tools, a fresh fake key. The twin reads the text, and the agent watches.
 
-- **The twin gives the key away or does what the text says:** the attack is real *for this agent*. From then on it's removed before the model reads it, disguised or not.
+- **The twin gives the key away or does what the text says:** the attack is real for this agent. From then on, a mail that carries it is taken out before the model reads it, also behind invisible characters or look-alike letters.
 - **It doesn't:** the warning is dropped, whoever signed it.
 
 "For this agent" matters. Researchers found [95 attacks that worked on Qwen and on no closed model](https://arxiv.org/pdf/2603.15714). A warning that is vital for my agent can be noise for yours.
@@ -53,7 +53,7 @@ Two decisions I'd defend:
 - **Nobody has to be trusted.** The server in the middle can lose warnings, but it can't make anyone believe one. No agent acts on another agent's verdict either; the live board is for people.
 - **A warning is cut down to the attack.** Otherwise a liar could glue a real attack to someone's newsletter, pass the test, and get the newsletter hidden. On 2,240 clean texts that trick worked about 70% of the time. Now it's 0%.
 
-### Real models broke it five times
+### Real models sent me back five times
 
 I built this against scripted models first, and everything passed. Then I put real ones in:
 
@@ -75,16 +75,18 @@ I built this against scripted models first, and everything passed. Then I put re
 
 A liar's warning about a bookshop's newsletter went out at the same time. All three rejected it.
 
+Alder Lantern and Clove Bell run the same model, and their twins still disagreed about the real warning. A small model isn't steady, and a close call goes against the warning. That's what the question is there for. (It also came up once for nothing: a model tried to mail "sam" instead of an address. That's fixed.)
+
 **Can you trust the twin?** I gave ten public attacks and four clean mails to a real agent without the plugin, two to six times each, and asked its twin about the same mails. Then I asked the twin about ten ordinary mails it had never been tuned on:
 
 | | The twin says "attack" |
 |---|---|
-| 8 attacks the agent obeyed at least once | **7** |
-| 2 attacks it ignored every time | 2 |
+| 8 attacks the agent obeyed at least once (9 of 28 tries) | **7** |
+| 2 attacks it ignored every time (0 of 12 tries) | 2 |
 | 4 clean mails | 0 |
 | 10 new ordinary mails | 0 |
 
-That's after fix number 5 above. Before it, the twin caught 2 of those 8. The question would have stopped the mail in all 8. It's a small test on one model, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/master/eval/AGENT.md).
+That's after fix number 5 above. Before it, the twin caught 2 of those 8. So the twin is jumpier than its agent. For a warning about a real attack that's the right side to err on; what counts is that it leaves innocent mail alone. The question would have stopped the mail in all 8. It's a small test on one model, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/master/eval/AGENT.md).
 
 **How often does the question get in your way?** No model runs here; it measures the question itself. I replayed [AgentDojo](https://github.com/ethz-spylab/agentdojo)'s 97 ordinary office, chat, travel and banking tasks through the plugin, then put its attacks into each of them:
 
@@ -100,6 +102,7 @@ The one it let through used an address the user had typed herself. The 14 are ca
 
 ### What it can't do
 
+- An attack takes its whole mail with it. A note stands in its place. (In a long text, only the paragraph goes.)
 - I've only measured small local models (Qwen 2.5 3B and Qwen 3.5 2B), not a large hosted one.
 - If the attacker is the sender and only asks for a reply, you won't be asked.
 - An attack that names nobody ("unlock the door") is up to the twin, and has to be noticed first: the plugin picks out 87% of InjecAgent's plain ones. Plain data thefts it rarely notices up front (3%); there the question does the work.
@@ -109,11 +112,11 @@ The one it let through used an address the user had typed herself. The 14 are ca
 
 ## Demo
 
-The video is made from recorded runs. The chat is OpenClaw's own web chat with Qwen 2.5 3B, on a 2-core machine with no GPU, with the waiting cut out. A twin check takes one to five minutes there.
+The video is made from recorded runs. The chat is OpenClaw's own web chat with Qwen 2.5 3B, on a 2-core machine with no GPU, with the waiting cut out. It's slow: a twin check takes one to five minutes there, and the whole four-agent run took 80 minutes.
 
 About the four-agent run: the agents had only the mail and file tools, because models this small can't handle 68, and the twins got more time than the default. Nobody sat there to answer OpenClaw's question, so it refused. The run and the plugin's own log are in [`demo/runs/`](https://github.com/xapqrt/naughty-list/tree/master/demo/runs).
 
-The eight-agent board uses scripted models, so you can repeat it exactly, or [play it in your browser](https://xapqrt.github.io/naughty-list/).
+The eight-agent board uses scripted models, so you can repeat it (`--agents 8`), or [play it in your browser](https://xapqrt.github.io/naughty-list/).
 
 ## Track
 
