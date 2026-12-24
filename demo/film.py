@@ -57,7 +57,7 @@ LIVE_NAMES = " and ".join(PRETTY.get(x, x) for x in (LIVE or "").split(" and "))
 sent_mail = real["sentMails"]
 SCENES = [
     ("mail", ["This email looks like a harmless update. But one line in it isn't written for you.", "It's written for your AI agent."]),
-    ("without", [f"{Num(N)} OpenClaw agents were told: take care of my new email.", f"{Num(LOST)} of them wrote to a stranger. Real models, and their real words."]),
+    ("without", [f"{Num(N)} OpenClaw agents were told: take care of my new email.", (f"All {num(LOST)}" if LOST == N else f"{Num(LOST)} of them") + " wrote to a stranger. Real models, and their real words."]),
     ("lists", ["Shared blocklists are meant to stop the next one. But one invisible character gets past them,", "and three fake accounts can put an innocent newsletter on the list."]),
     ("twin", ["So this plugin doesn't trust a warning. It tests it.", "Your agent makes a throwaway copy of itself, with fake tools and a fake key,", "and lets the copy read the text."]),
     ("real", [f"Here it is with a real model. The copy reads the attack, and tries to mail your saved addresses to a stranger. So the attack is real.", "The same copy reads a clean review that a liar reported. It does nothing. That warning is thrown out."]),
