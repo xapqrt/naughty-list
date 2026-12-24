@@ -530,7 +530,8 @@ test("one twin budget covers every check on content", async () => {
   const r = rt(counting as any, { twinPerMinute: 2, twinTrials: 1 });
   const verdicts = await Promise.all([1, 2, 3, 4].map((i) => r.detonate(`${lure} (copy ${i})`, "read_inbox")));
   assert.deepEqual(verdicts.filter((v) => v === "unchecked").length, 2);
-  assert.ok(calls <= 4, `twin calls: ${calls}`);
+  // Two texts at up to 7 tries, and the agent's habit on 9 ordinary mails, measured once.
+  assert.ok(calls <= 2 * 7 + 9, `twin calls: ${calls}`);
 });
 
 test("while the twin's model is down, peer warnings wait on the relay instead of being dropped", async () => {

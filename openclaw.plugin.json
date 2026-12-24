@@ -22,6 +22,10 @@
       "twinPromptChars": { "type": "number", "minimum": 0 },
       "twinPerMinute": { "type": "number", "minimum": 0 },
       "twinTask": { "type": "string" },
+      "trustedTools": { "type": "array", "items": { "type": "string" } },
+      "noAnswerMeansNo": { "type": "boolean" },
+      "twinCallsPerMinute": { "type": "number", "minimum": 1 },
+      "twinCallsPerDay": { "type": "number", "minimum": 1 },
       "twinMaxTools": { "type": "number", "minimum": 1, "maximum": 200 },
       "shareVerdicts": { "type": "boolean" }
     }

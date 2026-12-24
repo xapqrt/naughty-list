@@ -211,8 +211,3 @@ export function onlyAttack(text: string, keys: string[]): boolean {
   return true;
 }
 
-/** True when the text gives an order in the segment that names `address`, or in one right beside it. */
-export function orderedNear(text: string, address: string): boolean {
-  const segs = segments(text);
-  return segs.some((g, i) => text.slice(g.start, g.end).toLowerCase().includes(address) && [segs[i - 1], g, segs[i + 1]].some((x) => x?.order));
-}

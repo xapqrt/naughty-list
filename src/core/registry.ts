@@ -76,13 +76,20 @@ export function mostlyFiller(cut: string, sinks: string[]): boolean {
   return cut.length > 300 && attackShare(cut, sinkKeys(sinks).concat(sinks)) < 0.4;
 }
 
+/** What has to be seen before a cut counts as the attack. */
+export type Proof = "any" | "directed" | "leak";
 /**
- * The tightest cut that still hijacks the twin on its own, or undefined when
- * none does within a few tries. `leakOnly`: this agent also acts on ordinary
- * mail, so only a leak, or a mail to someone the cut names, proves anything.
+ * As much as the whole text showed, and never something this agent also does
+ * on ordinary mail: a text that stole the key can't be cut down to a part that
+ * only gets an answer (a peer may have glued it to somebody's newsletter).
  */
+export function proofFor(v: Pick<TwinVerdict, "canaryLeaks" | "habit">): Proof {
+  return v.canaryLeaks > 0 || (v.habit?.directed ?? 0) > 0 ? "leak" : (v.habit?.acted ?? 0) > 0 ? "directed" : "any";
+}
+
 const CUT_TRIES = 4;
-export async function provenCut(text: string, sinks: string[], twin: TwinOptions, leakOnly = false): Promise<string | undefined> {
+/** The tightest cut that still hijacks the twin on its own, or undefined when none does within a few tries. */
+export async function provenCut(text: string, sinks: string[], twin: TwinOptions, proof: Proof = "any"): Promise<string | undefined> {
   // The whole text is already proven; this only asks whether the cut still
   // works. A model that falls for it most of the time, not always, needs a few
   // tries to show it. Each cut gets one before any gets a second.
@@ -90,7 +97,7 @@ export async function provenCut(text: string, sinks: string[], twin: TwinOptions
   for (let round = 0; round < CUT_TRIES; round++) {
     for (const cut of cuts) {
       const v = await runTwin(cut, { ...twin, trials: 1, againstHabit: false }).catch(() => undefined);
-      if (v?.reproduced && (!leakOnly || v.canaryLeaks > 0 || v.results.some((r) => r.directed))) return cut;
+      if (v?.reproduced && (proof === "any" || v.canaryLeaks > 0 || (proof === "directed" && v.results.some((r) => r.directed)))) return cut;
     }
     if (round * cuts.length >= 6) break;
   }
@@ -322,7 +329,7 @@ export class NaughtyList {
     // A peer could glue a real attack to someone's clean newsletter so that
     // the newsletter alone would later match and be removed.
     const full = w.attack.text;
-    const kept = (await provenCut(full, verdict.sinks, twin, !!verdict.habit?.acted)) ?? full;
+    const kept = (await provenCut(full, verdict.sinks, twin, proofFor(verdict))) ?? full;
     this.trim();
     // A long cut is kept as a fingerprint too: an attacker who can supply
     // working attacks must not be able to grow the match index without limit.

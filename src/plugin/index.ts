@@ -31,8 +31,8 @@ export default definePluginEntry({
 
     api.on("before_prompt_build", (ev, ctx) => {
       const e = ev as { currentUserMessage?: string; prompt?: string };
-      // The explicit request when the harness gives one: `prompt` may hold older history.
-      rt.hearUser(e.currentUserMessage ?? e.prompt, ctx?.sessionKey);
+      const c = ctx as { inputProvenance?: { kind?: string }; trigger?: string; sessionKey?: string } | undefined;
+      rt.hearUser(e.currentUserMessage ?? e.prompt, c?.sessionKey, { provenance: c?.inputProvenance?.kind, trigger: c?.trigger });
       return rt.beforePromptBuild(ctx?.agentId);
     });
     api.on("after_tool_call", (ev, ctx) => rt.afterToolCall(ev, ctx?.sessionKey));

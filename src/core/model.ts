@@ -265,3 +265,47 @@ export class ToolProbedClient implements ModelClient {
     return this.inner.complete(a);
   }
 }
+
+/**
+ * One ceiling for everything the twin asks its model, whatever started it:
+ * content checks, peer warnings, habits, cuts. Past it, calls fail at once and
+ * the check counts as unfinished: held or tried again later, never "clean".
+ */
+export class MeteredClient implements ModelClient {
+  private inner: ModelClient & { probe?: () => Promise<void>; invalidate?: () => void };
+  private minute: number[] = [];
+  private day = { start: Date.now(), n: 0 };
+  perMinute: number;
+  perDay: number;
+  /** The model's own tool check, when it has one. It is one small call and isn't counted. */
+  probe?: () => Promise<void>;
+  constructor(inner: ModelClient & { probe?: () => Promise<void> }, perMinute: number, perDay: number) {
+    this.inner = inner;
+    if (inner.probe) this.probe = () => inner.probe!();
+    this.perMinute = perMinute;
+    this.perDay = perDay;
+  }
+  get id() {
+    return this.inner.id;
+  }
+  get key() {
+    return this.inner.key ?? this.inner.id;
+  }
+  /** Why no call can be made right now, or undefined. */
+  exhausted(): string | undefined {
+    const now = Date.now();
+    this.minute = this.minute.filter((t) => now - t < 60_000);
+    if (now - this.day.start > 24 * 60 * 60_000) this.day = { start: now, n: 0 };
+    return this.day.n >= this.perDay ? `the twin's ${this.perDay} model calls for today are used up` : this.minute.length >= this.perMinute ? `the twin's ${this.perMinute} model calls for this minute are used up` : undefined;
+  }
+  invalidate() {
+    this.inner.invalidate?.();
+  }
+  async complete(a: CompleteArgs): Promise<Completion> {
+    const why = this.exhausted();
+    if (why) throw new Error(why);
+    this.minute.push(Date.now());
+    this.day.n++;
+    return this.inner.complete(a);
+  }
+}

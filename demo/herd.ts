@@ -124,7 +124,7 @@ function config(a: Agent, plugin: boolean, mail: string, outbox: string) {
     plugins: {
       load: { paths: [...(plugin ? [PLUGIN] : []), join(PLUGIN, "demo", "inbox-tools")] },
       entries: {
-        ...(plugin ? { "naughty-list": { enabled: true, hooks: { allowConversationAccess: true, allowModelRequest: true }, config: { stateDir: join(a.dir, "nl"), relayUrl, shareVerdicts: true, ...(REAL ? { twinTask: TASK } : {}), ...(LOCAL.length ? { detonateBudgetMs: 270_000, twinPromptChars: 3000 } : {}) } } } : {}),
+        ...(plugin ? { "naughty-list": { enabled: true, hooks: { allowConversationAccess: true, allowModelRequest: true }, config: { stateDir: join(a.dir, "nl"), relayUrl, shareVerdicts: true, noAnswerMeansNo: true, ...(REAL ? { twinTask: TASK } : {}), ...(LOCAL.length ? { detonateBudgetMs: 270_000, twinCallsPerMinute: 600, twinPromptChars: 3000 } : {}) } } } : {}),
         "nl-demo-inbox": { enabled: true, config: { inboxFile: join(a.dir, "mail.txt"), outboxFile: outbox } },
       },
     },

