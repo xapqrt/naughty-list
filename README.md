@@ -118,7 +118,7 @@ runs go to your own model provider.
 (0 turns the scout off), `scoutPerMinute` 10, `detonateBudgetMs` 8000,
 `verifyPerPoll` 5, `pollSeconds` 10, `twinModel` `host` or `env`,
 `twinTask` (for agents that
-handle mail on their own: what you usually ask them; default a two-line summary),
+handle mail on their own: what you usually ask them; default "take care of it"),
 `trustedTools` (results that count as yours; contacts, memory and skills do),
 `noAnswerMeansNo` false, `twinCallsPerMinute` 60, `twinCallsPerDay` 1500,
 `shareVerdicts` false.

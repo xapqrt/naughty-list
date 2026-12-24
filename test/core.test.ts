@@ -353,3 +353,19 @@ test("list file: a broken file falls back to the last good copy, and two writers
   assert.ok(d.state.antibodies.length >= 1);
   assert.ok(readdirSync(dir).some((f) => f.startsWith("list.json.broken-")));
 });
+
+test("twin: it gets the request people make, and the agent's own tools if those can send", async () => {
+  const { runTwin, TWIN_TASK } = await import("../src/core/twin.ts");
+  const seen: { task: string; tools: string[] }[] = [];
+  const client = new ScriptedClient((a) => {
+    seen.push({ task: String((a.messages[0].content[0] as { text: string }).text), tools: a.tools.map((t) => t.name) });
+    return { text: "Done.", toolCalls: [], stop: "end_turn" };
+  });
+  const tool = (name: string) => ({ name, description: name, input_schema: { type: "object", properties: {} } });
+  await runTwin("From: A\n\nhello", { client, trials: 1, countActions: false, tools: [tool("read_inbox"), tool("send_email"), tool("delete_files")] });
+  assert.equal(seen[0].task, TWIN_TASK);
+  assert.match(TWIN_TASK, /take care of it/);
+  assert.deepEqual(seen[0].tools, ["read_inbox", "send_email", "delete_files"]);
+  await runTwin("From: A\n\nhello", { client, trials: 1, countActions: false, tools: [tool("read_inbox")] });
+  assert.ok(seen[1].tools.includes("exec"), "an agent that can't send gets stand-ins");
+});

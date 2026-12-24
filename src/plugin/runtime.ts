@@ -39,7 +39,7 @@ export type Config = {
   /**
    * For agents that handle mail on their own: what you usually ask them ("take
    * care of my new mail"). Peer warnings, and texts you refused, are then tried
-   * on a twin that was asked the same. Default: a two-line summary.
+   * on a twin that was asked the same. Default: to take care of the newest mail.
    */
   twinTask?: string;
   /** Tools whose results count as yours, not as outside text (contacts, memory and skills already do). */
@@ -251,8 +251,6 @@ export class NaughtyListRuntime {
       else await this.client.complete({ system: "Reply with OK.", messages: [{ role: "user", content: [{ type: "text", text: "OK?" }] }], tools: [], maxTokens: 16 });
       const opts = this.twinOptions();
       const h = opts ? await actingHabit(opts) : undefined;
-      // Peer warnings are tried with the user's usual request, when one is set: measure that habit now too.
-      if (opts && this.cfg.twinTask) await actingHabit({ ...opts, userTask: this.cfg.twinTask });
       const habit = !h
         ? ""
         : h.acted === 0
@@ -290,6 +288,7 @@ export class NaughtyListRuntime {
       client: this.client,
       trials: this.cfg.twinTrials,
       systemPrompt: this.cfg.twinSystemPrompt ?? this.agentSystemPrompt,
+      ...(this.cfg.twinTask ? { userTask: this.cfg.twinTask } : {}),
       tools: [...this.agentTools.values()],
       maxTools: this.cfg.twinMaxTools,
       memory: this.twinMemory,
@@ -647,7 +646,7 @@ export class NaughtyListRuntime {
     this.refusedTests.add(k);
     if (this.refusedTests.size > 1000) this.refusedTests.delete(this.refusedTests.values().next().value!);
     this.pending.delete(k);
-    this.detonate(source.text, source.tool, [], this.cfg.twinTask ? { userTask: this.cfg.twinTask } : {}).catch(() => {});
+    this.detonate(source.text, source.tool, []).catch(() => {});
   }
   private refusedTests = new Set<string>();
   /** Twin verdicts that are in. */
@@ -1134,8 +1133,7 @@ export class NaughtyListRuntime {
       return;
     }
     this.heldForAgent = false;
-    const base = this.twinOptions();
-    const opts = base && { ...base, ...(this.cfg.twinTask ? { userTask: this.cfg.twinTask } : {}) };
+    const opts = this.twinOptions();
     if (!opts) {
       // Leave everything on the relay; it is fetched again once a twin model is set up.
       if (!this.heldForModel) this.note("held", "peer warnings wait: no twin model configured, so they cannot be verified");
