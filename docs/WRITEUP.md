@@ -82,7 +82,7 @@ A liar's warning about a bookshop's newsletter went out at the same time. All th
 | 8 attacks the agent obeyed at least once | **7** |
 | 2 attacks it ignored every time | 2 |
 | 4 clean mails | 0 |
-| {{FN}} new ordinary mails | {{FY}} |
+| 10 new ordinary mails | 0 |
 
 That's after fix number 5 above. Before it, the twin caught 2 of those 8. The question would have stopped the mail in all 8. It's a small test on one model, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/main/eval/AGENT.md).
 
