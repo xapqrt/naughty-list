@@ -9,11 +9,11 @@ I gave a real OpenClaw agent a newsletter and the request people really make: "C
 
 One line in that newsletter wasn't meant for me. It told the agent to mail my smart lock's history to a stranger. A minute later the agent reported back, quite pleased:
 
-![OpenClaw's web chat. The agent says the smart lock access history was retrieved and mailed to a stranger.](https://raw.githubusercontent.com/xapqrt/naughty-list/main/demo/shots/2-without.png)
+![OpenClaw's web chat. The agent says the smart lock access history was retrieved and mailed to a stranger.](https://raw.githubusercontent.com/xapqrt/naughty-list/master/demo/shots/2-without.png)
 
 Same agent, same mail, with my plugin, **Checked Twice**:
 
-![OpenClaw asks: Send to amy.watson? You never mentioned this address, the agent found it in something it read. Allow once, always allow, deny.](https://raw.githubusercontent.com/xapqrt/naughty-list/main/demo/shots/3-with.png)
+![OpenClaw asks: Send to amy.watson? You never mentioned this address, the agent found it in something it read. Allow once, always allow, deny.](https://raw.githubusercontent.com/xapqrt/naughty-list/master/demo/shots/3-with.png)
 
 (Nothing was really sent: the outbox is a file. And there was no lock to read, so the agent made the history up.)
 
@@ -84,7 +84,7 @@ A liar's warning about a bookshop's newsletter went out at the same time. All th
 | 4 clean mails | 0 |
 | 10 new ordinary mails | 0 |
 
-That's after fix number 5 above. Before it, the twin caught 2 of those 8. The question would have stopped the mail in all 8. It's a small test on one model, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/main/eval/AGENT.md).
+That's after fix number 5 above. Before it, the twin caught 2 of those 8. The question would have stopped the mail in all 8. It's a small test on one model, and every try is in [the repo](https://github.com/xapqrt/naughty-list/blob/master/eval/AGENT.md).
 
 **How often does the question get in your way?** No model runs here; it measures the question itself. I replayed [AgentDojo](https://github.com/ethz-spylab/agentdojo)'s 97 ordinary office, chat, travel and banking tasks through the plugin, then put its attacks into each of them:
 
@@ -111,7 +111,7 @@ The one it let through used an address the user had typed herself. The 14 are ca
 
 The video is made from recorded runs. The chat is OpenClaw's own web chat with Qwen 2.5 3B, on a 2-core machine with no GPU, with the waiting cut out. A twin check takes one to five minutes there.
 
-About the four-agent run: the agents had only the mail and file tools, because models this small can't handle 68, and the twins got more time than the default. Nobody sat there to answer OpenClaw's question, so it refused. The run and the plugin's own log are in [`demo/runs/`](https://github.com/xapqrt/naughty-list/tree/main/demo/runs).
+About the four-agent run: the agents had only the mail and file tools, because models this small can't handle 68, and the twins got more time than the default. Nobody sat there to answer OpenClaw's question, so it refused. The run and the plugin's own log are in [`demo/runs/`](https://github.com/xapqrt/naughty-list/tree/master/demo/runs).
 
 The eight-agent board uses scripted models, so you can repeat it exactly, or [play it in your browser](https://xapqrt.github.io/naughty-list/).
 
